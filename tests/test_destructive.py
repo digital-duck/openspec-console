@@ -4,7 +4,7 @@ from openspec_ui.destructive import looks_destructive
 
 
 @pytest.mark.parametrize("command", [
-    "rm -rf build", "cd x && rm a.txt", "/bin/rm a", "ls | xargs rm", "rtk proxy rm a", "git rm -q f", "rmdir d",
+    "rm -rf src", "cd x && rm a.txt", "/bin/rm a", "ls | xargs rm", "rtk proxy rm a", "git rm -q f", "rmdir d",
     "sudo apt remove x", "find . -name '*.pyc' -delete", "dd if=/dev/zero of=disk", "truncate -s0 log",
     "git reset --hard HEAD~1", "git -C repo clean -fdx", "git restore .", "git checkout -- a.py", "git checkout .",
     "git push --force", "git push -f origin main", "git push origin --delete x", "git push origin :x", "git branch -D x",
@@ -65,3 +65,36 @@ def test_cleaning_up_a_scratch_folder_is_not_destructive(command):
 ])
 def test_anything_beyond_scratch_cleanup_is_still_destructive(command):
     assert looks_destructive("Bash", {"command": command})
+
+
+@pytest.mark.parametrize("command", [
+    "docker rm -f test-db", "docker rm test-db other_1", "docker container rm -f a1b2c3", "docker network rm test-net",
+    "docker rm --force db 2>/dev/null || true", "pytest -q; docker rm -f db",
+    "rm -rf .pytest_cache", "rm -rf .pytest_cache build dist", "rm -rf src/pkg/__pycache__", "rm -rf ./build/",
+    "rm -rf tests/__pycache__ .mypy_cache .ruff_cache .tox htmlcov", "rm -f .coverage", "rm -rf pkg.egg-info",
+    "rm -rf tmp/run-1", "pytest && rm -rf .pytest_cache",
+])
+def test_routine_cleanup_of_a_test_run_is_not_destructive(command):
+    assert looks_destructive("Bash", {"command": command}) is None
+
+
+@pytest.mark.parametrize("command", [
+    "docker volume rm data", "docker rm -v db", "docker rm -fv db", "docker rm -f $(docker ps -aq)", "docker rm -f `docker ps -aq`",
+    "docker rm -f *", "docker rm -f", "docker image rm img", "docker system prune -f", "docker volume prune",
+    "docker exec db rm -rf /var/lib/data", "docker compose down -v", "docker-compose down --volumes", "docker compose down --remove-orphans -v",
+    "docker rm -f db; rm -rf ~/work", "docker -H tcp://host rm -f db",
+    "rm -rf src", "rm -rf build src", "rm -rf ../build", "rm -rf build/../src", "rm -rf ~/build", "rm -rf /home/me/build",
+    "rm -rf /build", "rm -rf build/*", "rm -rf $HOME/build", "rm -rf $(pwd)/build", "rm -rf .git", "rm -rf node_modules",
+    "cd /home/me/other && rm -rf build", "cd .. && rm -rf .pytest_cache", "(cd x; rm -rf build)", "pushd ~/x; rm -rf dist",
+    "git rm -rf build", "sudo rm -rf build", "rm -rf build --no-preserve-root", "ls build | xargs rm -rf",
+    "rm -rf mybuild", "rm -rf builds", "rm -rf .pytest_cache_x",
+])
+def test_cleanup_that_could_reach_further_still_waits(command):
+    assert looks_destructive("Bash", {"command": command})
+
+
+@pytest.mark.parametrize("command", [
+    "docker compose down", "docker compose up -d", "docker run --rm img", "docker ps -a", "docker logs db", "docker compose down --remove-orphans",
+])
+def test_ordinary_docker_commands_are_not_destructive(command):
+    assert looks_destructive("Bash", {"command": command}) is None

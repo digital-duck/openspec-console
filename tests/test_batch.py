@@ -107,7 +107,7 @@ def test_a_turn_that_cannot_start_ends_the_queue(make):
 
 
 def test_accept_all_stays_on_through_the_queue_and_destructive_calls_still_wait(make):
-    w = make([("ask", "Bash", {"command": "ls"})], [("ask", "Bash", {"command": "rm -rf build"})])
+    w = make([("ask", "Bash", {"command": "ls"})], [("ask", "Bash", {"command": "rm -rf src"})])
     w.post("accept-all", on=True)
     batch(w, "add-a", "add-b")
     pending = w.waiting()

@@ -220,7 +220,8 @@ def transcript(client: ApiClient, repo: str, change: Optional[str]) -> None:
 
 
 ACCEPT_ALL_HELP = ("Run commands and file edits of this conversation without asking, except ones that look destructive (rm, SQL "
-                   "delete, forced push...). That check can miss things, and nothing is undone for you. Questions still wait. "
+                   "delete, forced push...). Routine test cleanup is let through: /tmp, Docker containers by name, .pytest_cache, build. "
+                   "That check can miss things, and nothing is undone for you. Questions still wait. "
                    "Off again after New conversation or an engine restart.")
 
 

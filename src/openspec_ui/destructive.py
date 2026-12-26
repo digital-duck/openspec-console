@@ -28,6 +28,7 @@ _PATTERNS = (
     r"\b(?:rmtree|rmSync|rmdirSync|unlinkSync|removedirs|drop_all|dropDatabase|deleteMany)\b",
     r"\bos\.(?:remove|unlink|rmdir)\b|\.unlink\(",
     r"\b(?:docker|podman)\b[^|;&\n]*\bprune\b",
+    r"\bdocker(?:\s+|-)compose\b[^|;&\n]*\sdown\b[^|;&\n]*(?:\s-[A-Za-z]*v\b|\s--volumes\b)",  # removes the volumes
     r"\b(?:kubectl|helm|gh|aws|gcloud|az)\b[^|;&\n]*\s(?:delete|uninstall|rm)\b",
     r"\bterraform\b[^|;&\n]*\bdestroy\b",
 )
@@ -35,12 +36,20 @@ _DESTRUCTIVE = re.compile("|".join(f"(?:{p})" for p in _PATTERNS))
 _TOOL_NAME = re.compile(r"delete|remove|destroy|drop|trash|truncate", re.IGNORECASE)
 
 
-# Cleaning up a scratch folder is routine: `rm -rf "$d"` after `d=$(mktemp -d)`, or `rm -rf /tmp/x`. Only an `rm` or `rmdir`
-# whose every target is plainly inside a temp folder is let through; anything else in the command is still judged.
+# Cleaning up after a test run is routine, and only these kinds are let through (anything else in the command is still judged):
+#  - scratch folders: `rm -rf "$d"` after `d=$(mktemp -d)`, or `rm -rf /tmp/x`;
+#  - Docker containers and networks by plain name: `docker rm -f test-db`; never volumes, `-v`, prune, or computed targets;
+#  - generated leftovers in the working folder, by relative path: `rm -rf .pytest_cache build`; never after a `cd`.
+# Everything else, above all a path outside the working folder and the scratch folders, still waits.
 _RM = re.compile(r"(?<![\w.-])(rm|rmdir)(?![\w.-])([^;&|\n]*)")
 _MKTEMP = re.compile(r"(?<![\w$])(\w+)=[\"']?(?:\$\(|`)\s*mktemp\b")
 _TEMP_ROOTS = ("/tmp/", "/var/tmp/", "$TMPDIR/", "${TMPDIR}/")
 _REDIRECT = re.compile(r"^\d*[<>]|^&>")
+_DOCKER_RM = re.compile(r"(?<![\w.-])docker\s+(?:(?:container|network)\s+)?$")  # what must stand before the `rm`
+_DOCKER_NAME = re.compile(r"[A-Za-z0-9][\w.-]*")
+_LEFTOVERS = {".pytest_cache", "__pycache__", ".mypy_cache", ".ruff_cache", ".tox", "htmlcov", ".coverage", "build", "dist", "tmp"}
+_PART = re.compile(r"\.?\w[\w.-]*")
+_CD = re.compile(r"(?<![\w.-])(?:cd|pushd)(?![\w.-])")
 
 
 def _temp_variables(command: str) -> set[str]:
@@ -57,8 +66,16 @@ def _in_temp(target: str, variables: set[str]) -> bool:
     return any(target.startswith(r) and len(target) > len(r) and "$" not in target[len(r):] for r in _TEMP_ROOTS)
 
 
+def _leftover(target: str) -> bool:
+    """A relative path, going through a name that a test or build run generates. No `..`, `~`, `$`, glob or absolute path."""
+    path = target[2:] if target.startswith("./") else target
+    parts = path.rstrip("/").split("/")
+    return all(_PART.fullmatch(p) and p != ".." for p in parts) and any(p in _LEFTOVERS or p.endswith(".egg-info") for p in parts)
+
+
 def _scratch_cleanup(match: re.Match[str], command: str, variables: set[str]) -> bool:
-    if re.search(r"\bgit\s+$", command[:match.start()]):
+    before = command[:match.start()]
+    if re.search(r"\bgit\s+$", before):
         return False
     try:
         words = [w for w in shlex.split(match.group(2)) if not _REDIRECT.match(w)]
@@ -66,9 +83,16 @@ def _scratch_cleanup(match: re.Match[str], command: str, variables: set[str]) ->
         return False
     flags = [w for w in words if w.startswith("-")]
     targets = [w for w in words if not w.startswith("-")]
+    if _DOCKER_RM.search(before):  # `docker rm`, `docker container rm`, `docker network rm`: -f and plain names only
+        return bool(targets) and all(f in ("-f", "--force") for f in flags) and all(_DOCKER_NAME.fullmatch(t) for t in targets)
     if any(not re.fullmatch(r"-[rRfvdI]+|--(?:recursive|force|verbose|dir)", f) for f in flags):
         return False
-    return bool(targets) and all(_in_temp(t, variables) for t in targets)
+    if not targets:
+        return False
+    if all(_in_temp(t, variables) for t in targets):
+        return True
+    # a relative path means the working folder only until a `cd` has gone somewhere else
+    return not _CD.search(before) and all(_leftover(t) for t in targets)
 
 
 def _without_scratch_cleanup(command: str) -> str:

@@ -37,7 +37,7 @@ def made_table(path: Path, mode: str = "delete") -> None:
 
 def holder(path: Path):
     """A plain connection that holds a write lock until it commits."""
-    c = sqlite3.connect(path, isolation_level=None)
+    c = sqlite3.connect(path, isolation_level=None, check_same_thread=False)
     c.execute("BEGIN IMMEDIATE")
     c.execute("insert into t values (99)")
     return c
@@ -140,3 +140,35 @@ def test_two_processes_write_one_file_without_a_locked_error(tmp_path):
         _, err = p.communicate(timeout=60)
         assert p.returncode == 0, err.decode()
     assert sqlite3.connect(path).execute("select count(*) from t").fetchone()[0] == 1 + 120
+
+
+def test_switching_to_wal_waits_for_a_lock_that_the_statement_itself_would_not(tmp_path):
+    """Changing the journal mode fails at once on a locked file, whatever the wait; the Console tries again."""
+    path = tmp_path / "s.db"
+    made_table(path, "delete")
+    first = holder(path)  # holds a write lock on a file still in the old mode
+    threading.Timer(1.5, lambda: (first.execute("COMMIT"), first.close())).start()
+    start = time.time()
+    engine = engine_for(path)
+    assert pragma(engine, "journal_mode") == "wal"
+    assert time.time() - start >= 1.0
+
+
+def test_two_processes_opening_an_old_file_together_both_start(tmp_path):
+    src = str(Path(openspec_ui.__file__).resolve().parents[1])
+    script = (
+        "from openspec_ui.config import Settings\n"
+        "from openspec_ui.db.session import make_engine\n"
+        "import sys\n"
+        "e = make_engine(Settings(database_url='sqlite:///' + sys.argv[1]))\n"
+        "with e.connect() as c:\n"
+        "    assert c.exec_driver_sql('PRAGMA journal_mode').scalar() == 'wal'\n"
+    )
+    env = {**os.environ, "PYTHONPATH": src}
+    for round_ in range(8):
+        path = tmp_path / f"r{round_}.db"
+        made_table(path, "delete")
+        procs = [subprocess.Popen([sys.executable, "-c", script, str(path)], env=env, stderr=subprocess.PIPE) for _ in range(4)]
+        for p in procs:
+            _, err = p.communicate(timeout=60)
+            assert p.returncode == 0, err.decode()

@@ -282,7 +282,7 @@ def test_accept_all_can_be_turned_off_and_does_not_survive_a_restart(make):
 
 
 def test_accept_all_leaves_destructive_calls_to_the_user(make):
-    w = make([("ask", "Bash", {"command": "rm -rf build"}), ("ask", "Bash", {"command": "ls"}),
+    w = make([("ask", "Bash", {"command": "rm -rf src"}), ("ask", "Bash", {"command": "ls"}),
               ("ask", "Bash", {"command": "sqlite3 a.db 'delete from t'"})])
     w.send()
     first = w.waiting()
