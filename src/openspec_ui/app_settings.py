@@ -22,7 +22,9 @@ import yaml
 from .config import Settings
 
 RUNNERS = {"cli": "claude -p", "sdk": "Claude Agent SDK"}
-MODEL_ALIASES = ("opus", "sonnet", "haiku", "fable")
+MODEL_ALIASES = ("opus", "sonnet", "haiku", "fable")  # the newest of each family, whatever that is when Claude Code runs
+MODEL_VERSIONS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2")  # one version each
+BUILT_IN_MODELS = (*MODEL_ALIASES, *MODEL_VERSIONS)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 TURNS_MIN, TURNS_MAX = 1, 10
 KEYS = ("runner", "model", "effort", "max_turns")
@@ -83,12 +85,12 @@ class AppSettings:
         return data
 
     def models(self, data: Optional[dict[str, Any]] = None) -> list[str]:
-        """The built-in aliases and those the file adds under `models:`."""
+        """The built-in aliases and versions, then those the file adds under `models:`."""
         data = self._read_file() if data is None else data
         extra = data.get("models", [])
         if not isinstance(extra, list) or not all(isinstance(m, str) and _MODEL_NAME.fullmatch(m) for m in extra):
             raise SettingsError(f"`models` in {self.path} must be a list of model names.")
-        return [*MODEL_ALIASES, *(m for m in dict.fromkeys(extra) if m not in MODEL_ALIASES)]
+        return [*BUILT_IN_MODELS, *(m for m in dict.fromkeys(extra) if m not in BUILT_IN_MODELS)]
 
     def _check(self, key: str, value: Any, models: list[str]) -> None:
         """Raise unless `value` is one the engine offers for `key`."""
@@ -176,7 +178,7 @@ class AppSettings:
         try:
             models = self.models()
         except SettingsError:
-            models = list(MODEL_ALIASES)
+            models = list(BUILT_IN_MODELS)
         return {
             "runner": [{"id": "cli", "label": RUNNERS["cli"], "available": True, "note": None},
                        {"id": "sdk", "label": RUNNERS["sdk"], "available": sdk_installed(),

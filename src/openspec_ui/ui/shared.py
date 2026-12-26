@@ -1,6 +1,7 @@
-"""What the Console and the Chat Log pages share. Importing a page module would run it, so it lives here."""
+"""What the pages share. Importing a page module would run it, so it lives here."""
 
 import os
+import re
 
 import streamlit as st
 
@@ -48,6 +49,13 @@ def get_client() -> ApiClient:
 
 def selected(label: str) -> str:
     return f":primary[**{label}**]"
+
+
+def plain(text: str, limit: int = 60) -> str:
+    """Text of an entry as one short line of a link, with nothing in it read as markdown."""
+    line = " ".join(text.split())
+    line = line[:limit] + ("..." if len(line) > limit else "")
+    return re.sub(r"([\\`*_{}\[\]()#+\-!|:$~<>])", r"\\\1", line)
 
 
 def store_name(client: ApiClient) -> str:

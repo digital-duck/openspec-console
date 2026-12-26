@@ -15,7 +15,7 @@ import streamlit as st
 
 from openspec_ui.ui.chat_panel import question_form, show_chat
 from openspec_ui.ui.client import ApiClient, ApiError
-from openspec_ui.ui.shared import (LINK_STYLE, get_client, resolve_link, selected, store_groups, store_name,  # noqa: F401
+from openspec_ui.ui.shared import (LINK_STYLE, get_client, plain, resolve_link, selected, store_groups, store_name,  # noqa: F401
                                    store_params)
 
 STATE_TEXT = {
@@ -85,14 +85,15 @@ def tick_key(name: str) -> str:
 
 
 def pick(view: str, repo: str, entries: dict[str, str], tickable: Optional[dict[str, str]] = None,
-         progress: Optional[dict[str, str]] = None, titles: Optional[dict[str, str]] = None) -> str:
+         progress: Optional[dict[str, str]] = None, titles: Optional[dict[str, str]] = None, strict: bool = False) -> Optional[str]:
     """The list pane: one link per entry, with a checkbox before those in `tickable` (name -> the verb it is ticked for);
-    returns the name in the URL, or the first.
+    returns the name in the URL, or the first. `strict`: None, with nothing marked, when the URL names an entry not in the list.
     `titles`: what to show for a name, when it is not the name itself."""
     picked = st.query_params.get("item")
     if picked not in entries:
-        picked = next(iter(entries))
-    st.query_params["item"] = picked  # a click on a link to the same page does not update the address bar by itself
+        picked = None if strict and picked else next(iter(entries))
+    if picked:
+        st.query_params["item"] = picked  # a click on a link to the same page does not update the address bar by itself
     with st.container(height=650, border=False, gap="xxsmall", key="roadmap_list"):
         for name, emoji in entries.items():
             title = titles[name] if titles else name
@@ -258,6 +259,9 @@ def grouped(changes: list[dict[str, Any]]) -> dict[str, dict[str, Any]]:
 def show_changes(client: ApiClient, repo: str, roadmap: dict[str, Any]) -> Optional[str]:
     """Returns the picked change."""
     changes = grouped(roadmap["changes"])
+    asked = st.query_params.get("item")
+    if asked and asked not in changes:  # never another change in its place; Refresh then finds it in the address
+        st.info(f"**{plain(asked, 200)}** is not in this repo's roadmap. If it is a new change, click Refresh (\U0001F504, beside the repo).")
     if not changes:
         st.caption("No changes yet.")
         return None
@@ -266,9 +270,11 @@ def show_changes(client: ApiClient, repo: str, roadmap: dict[str, Any]) -> Optio
     tickable = {n: TICK_VERB[c["state"]] for n, c in changes.items() if c["state"] in TICK_VERB}
     with left:
         name = pick("changes", repo, {n: CHANGE_EMOJI.get(c["state"], "") for n, c in changes.items()}, tickable,
-                    {n: item_row(c)["Tasks"] for n, c in changes.items() if c["state"] != "planned"})
+                    {n: item_row(c)["Tasks"] for n, c in changes.items() if c["state"] != "planned"}, strict=True)
     # in the list's order, which is the order they run in; the state says which button acts on a change
     st.session_state["batch_ticked"] = {n: changes[n]["state"] for n in tickable if st.session_state.get(tick_key(n))}
+    if name is None:
+        return None
     with right:
         change = changes[name]
         row = item_row(change)
@@ -280,13 +286,6 @@ def show_changes(client: ApiClient, repo: str, roadmap: dict[str, Any]) -> Optio
         else:
             show_documents(client, repo, "change", name, is_open=change["state"] != "archived")
     return name
-
-
-def plain(text: str, limit: int = 60) -> str:
-    """Text of an entry as one short line of a link, with nothing in it read as markdown."""
-    line = " ".join(text.split())
-    line = line[:limit] + ("..." if len(line) > limit else "")
-    return re.sub(r"([\\`*_{}\[\]()#+\-!|:$~<>])", r"\\\1", line)
 
 
 def decision_title(entry: dict[str, Any]) -> str:
@@ -386,9 +385,13 @@ def pick_store(firsts: dict[str, str]) -> None:
     st.query_params.pop("item", None)
 
 
+def drop_item() -> None:
+    st.query_params.pop("item", None)  # it belongs to the repo that was open
+
+
 def sidebar(client: ApiClient) -> tuple[str, bool]:
     """(repo, refresh clicked). The repo is '' until a registered one is chosen."""
-    st.subheader("OpenSpec Console")
+    st.subheader("Console")
     reload = st.session_state.pop("repo_reload_asked", False)  # the button sits below the Store dropdown, so it asks for the next run
     repos = client.roadmap_repos(fresh=reload)
     stores = store_groups(repos)
@@ -432,7 +435,7 @@ def sidebar(client: ApiClient) -> tuple[str, bool]:
     with picker:
         # once the key is in session state it decides the pick; passing an index too makes Streamlit warn
         pick = {} if "roadmap_repo" in st.session_state else {"index": default if labels else None}
-        repo = st.selectbox("Repo", list(labels), format_func=labels.get, key="roadmap_repo", **pick,
+        repo = st.selectbox("Repo", list(labels), format_func=labels.get, key="roadmap_repo", on_change=drop_item, **pick,
                             placeholder="Pick a registered repo", label_visibility="collapsed") or ""
     with button:
         refresh = st.button("\U0001F504", key="roadmap_refresh", disabled=not repo,

@@ -49,6 +49,10 @@ class ApiClient:
     def snapshot_roadmap(self, repo: str, name: str) -> dict:
         return self._call("POST", "/roadmap/snapshot", json={"repo": repo, "name": name})
 
+    def board(self) -> dict:
+        """All repos' changes. Out-of-date roadmaps are refreshed first, which takes a while after a fresh clone."""
+        return self._call("POST", "/board/refresh", timeout=60.0)
+
     # the Settings page
     def settings(self) -> dict:
         return self._call("GET", "/settings")

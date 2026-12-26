@@ -9,14 +9,13 @@ from sqlmodel import SQLModel
 from streamlit.testing.v1 import AppTest
 
 import roadmap_stub as stub
-from helpers import settings_for
+from helpers import open_page, settings_for
 from openspec_ui.api import create_app
 from openspec_ui.db.models import ChatEvent, ChatSession
 from openspec_ui.db.repository import SqlRepository
 from openspec_ui.db.session import make_engine
 from openspec_ui.ui.client import ApiClient
 
-APP = str(Path(__file__).parents[1] / "src" / "openspec_ui" / "ui" / "app.py")
 NOW = datetime(2026, 3, 10, 12, 0, tzinfo=timezone.utc)
 
 
@@ -52,15 +51,7 @@ TALK = [("user", {"text": "please <b>fix</b> café", "change": "add-x", "phase":
 
 
 def open_log(client, **params) -> AppTest:
-    at = AppTest.from_file(APP, default_timeout=30)
-    at.session_state["_client"] = client
-    at.run()
-    at.switch_page("chat_log_page.py").run()
-    if params:
-        at.query_params.update(params)
-        at.run()
-    assert not at.exception, at.exception
-    return at
+    return open_page(client, "chat_log_page.py", **params)
 
 
 def text(at) -> str:
@@ -117,9 +108,7 @@ def test_the_picked_conversation_stays_open_when_the_address_loses_it(world):
 
 
 def test_the_console_keeps_its_place_after_a_visit_to_the_log(world):
-    at = AppTest.from_file(APP, default_timeout=30)
-    at.session_state["_client"] = world[1]
-    at.run()
+    at = open_page(world[1])
     at.selectbox(key="roadmap_view").set_value("specs").run()
     before = at.selectbox(key="roadmap_repo").value
     at.switch_page("chat_log_page.py").run()
@@ -214,9 +203,7 @@ def test_one_store_shows_no_store_filter(world):
 
 def test_the_console_store_dropdown_is_above_the_repo_heading(two_stores):
     folder, client = two_stores
-    at = AppTest.from_file(APP, default_timeout=30)
-    at.session_state["_client"] = client
-    at.run()
+    at = open_page(client)
     labels = [e.label for e in at.sidebar.selectbox]
     assert labels[:2] == ["Store", "Repo"]
     order = [getattr(e, "key", None) for e in at.sidebar]

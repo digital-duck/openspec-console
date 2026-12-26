@@ -341,7 +341,7 @@ Not covered: terminal `claude` sessions, a second engine on the same database, e
 
 ### Settings page
 
-The **Settings** page (the third page, in the sidebar) shows how the next turn will run and lets you change it without restarting the engine:
+The **Settings** page (the last page in the menu) shows how the next turn will run and lets you change it without restarting the engine:
 
 - **In force:** for the runner, model, effort and the number of turns at once, the value the next turn uses and where it comes from: *your choice on this page*, *the engine's environment* (for the model, `ANTHROPIC_MODEL`; for the runner and the limit, the variables above) or *the default*. A model or effort that is not chosen is passed as no option, so Claude Code decides. The page also shows whether Claude Code is signed in.
 - **Choose:** the runner (`claude -p` or the Agent SDK), the model (`opus`, `sonnet`, `haiku`, `fable`, plus any under `models:` in the settings file), the effort (`low`, `medium`, `high`, `xhigh`, `max`) and the limit on running turns (1 to 10). *Default* removes your choice. A choice applies from the next turn, for all repos; a running turn keeps what it started with, and lowering the limit below what is running stops nothing. Choosing the Agent SDK when it is not installed is refused and says what to install.
@@ -374,6 +374,19 @@ All persistence goes through `openspec_ui.db.repository`; models use only portab
 
 While the database is open, SQLite keeps `<name>-wal` and `<name>-shm` beside it. They are normal and go away on a clean close. To copy or back up the database, stop the Console, or copy all three files. Keep the folder on a local disk: on a network or synced folder SQLite cannot use WAL and keeps its old mode (the Console still works, with the 30-second wait). A file made before this change is switched on first use, and an older Console can still open it.
 
+### The board
+
+The page that opens first, **OpenSpec** in the menu, shows the changes of every registered repo in four columns, by their tasks: **Planning** (no tasks yet), **Ready to apply** (none ticked), **In progress** (some ticked), **Complete** (all ticked, not archived). A change that exists only in `milestones.yaml` is not on it.
+
+- A card shows the repo, the change (a link to it in the Console), the first paragraph of the proposal's "Why" and the ticked tasks. In Planning it shows the artifacts instead: written, skipped, next or waiting, as `openspec status` reports them.
+- **Agent marks:** *agent running*, or *waits for your answer* when a permission request or question is open. A turn that has no card (no change selected, or a change just archived) is a line above the columns. Only this engine's turns are known: not those of a second engine or a terminal.
+- Pick a repo, search (name, repo and "Why"), sort by name or by share of tasks done, or turn on **Archived** for the 30 newest archived changes. The choices last as long as the browser tab.
+- The page asks the engine again every 10 seconds (`POST /board/refresh`).
+
+**The board writes roadmap files.** It shows what each repo's `openspec/roadmap.graph.yaml` says, so before each answer the engine runs the store command's `roadmap` for every repo whose file is missing or older than its `changes/`, `specs/` or `milestones.yaml`, at most four at a time. A repo where nothing changed is left alone. After a pull or a clone files have new times, so many repos are refreshed once. The files are generated, but git tracks them, so they can show up as modified in the store checkouts. A repo whose refresh fails is named on the page with the reason and shown from its last roadmap; it is tried again when one of its files changes, or with Refresh in the Console.
+
+The engine keeps in memory which files each roadmap was made from, the loaded roadmaps and the answers of `openspec status`; a restart rebuilds them. The list of registered repos may be up to a minute old on the board. Nothing is stored in the database.
+
 ### Console views and chat
 
 One page for a repo that uses OpenSpec: milestone progress, specs, changes and their documents, with a chat with Claude Code in the sidebar. It needs the `openspec` and `claude` CLIs, signed in, and a current `openspec-store` (a dependency, see the README's Quick start), all on the machine where the engine runs:
@@ -389,8 +402,8 @@ openspec-console ui                                        # in another, then op
 Only repos registered with `openspec-store` can be picked. One with no code folder recorded (`openspec-store locations` shows which) can be browsed, but its chat is off.
 
 - **Repo** picks a registered repo. The button beside the label reloads the list of repos; the one beside the dropdown refreshes the picked repo's roadmap.
-- The **View** dropdown offers three views: **Milestones** (with unplanned changes), **Specs** and **Changes**. The last two list each entry with its state and show the picked one's `.md` documents, a change's proposal, design and tasks in tabs. Entries are links and the address records repo, view and entry, so it can be bookmarked (`/?repo=ui&view=changes&item=add-roadmap-page`).
-- The roadmap refresh button writes `openspec/roadmap.graph.yaml` in the OpenSpec root that holds the repo's specs; opening the page only reads.
+- The **View** dropdown offers three views: **Milestones** (with unplanned changes), **Specs** and **Changes**. The last two list each entry with its state and show the picked one's `.md` documents, a change's proposal, design and tasks in tabs. Entries are links and the address records repo, view and entry, so it can be bookmarked (`/console_page?repo=ui&view=changes&item=add-roadmap-page`; the same without `console_page`, from when the Console was the first page, still opens it). A link to a change the roadmap does not list says so and shows no other change; Refresh finds it if it is new.
+- The roadmap refresh button writes `openspec/roadmap.graph.yaml` in the OpenSpec root that holds the repo's specs; opening the Console only reads. The board refreshes it too, see [The board](#the-board).
 - **Snapshot** (at the bottom of the sidebar) also keeps a dated, named copy in `openspec/roadmaps/`, never overwritten.
 - Milestones come from `openspec/milestones.yaml`, which you write:
 
@@ -420,7 +433,7 @@ Only repos registered with `openspec-store` can be picked. One with no code fold
 - **Copy** under each finished turn puts the agent's reply on the clipboard as markdown.
 - **Stop** ends the turn (it does not pause it) and denies what was waiting. Files already changed stay changed; send another message to go on. Each repo keeps one conversation, also across engine restarts, until **New conversation**. A restart denies what was waiting.
 - **The log** (the database) records messages, actions, your answers, and each turn's time and token counts. It does not hold hidden reasoning or command output. After each turn the page is refreshed, which rewrites `roadmap.graph.yaml`.
-- **Chat Log** (the second page, linked at the top of the sidebar) keeps its filters and list in the sidebar. It lists every recorded conversation, open or closed and also of repos that are no longer registered, newest activity first. Filter by repo, change and the date from which there was activity, and search (ignoring case) what you sent, the agent's replies and questions, errors, and the commands and file paths of its actions. Pick one to read it turn by turn: the time, change and phase, how it ended, the duration, the model the agent reported and the reported token counts. Each turn's actions and permission answers are collapsed, with their number and the number denied, refused and accepted automatically visible; open them to see each command in full. The page only reads, so it changes nothing and a running turn goes on. Command output and hidden reasoning are not recorded, so they are not there.
+- **Chat Log** (linked at the top of the sidebar) keeps its filters and list in the sidebar. It lists every recorded conversation, open or closed and also of repos that are no longer registered, newest activity first. Filter by repo, change and the date from which there was activity, and search (ignoring case) what you sent, the agent's replies and questions, errors, and the commands and file paths of its actions. Pick one to read it turn by turn: the time, change and phase, how it ended, the duration, the model the agent reported and the reported token counts. Each turn's actions and permission answers are collapsed, with their number and the number denied, refused and accepted automatically visible; open them to see each command in full. The page only reads, so it changes nothing and a running turn goes on. Command output and hidden reasoning are not recorded, so they are not there.
 - The Console has no git buttons. The agent can commit or push if you ask, with your own git setup and permissions.
 - An agent you allow to run `curl` could call the engine on this machine. Read a command before allowing it.
 - If a turn fails naming the model, check `ANTHROPIC_MODEL` in the shell that runs the engine: it overrides your settings.

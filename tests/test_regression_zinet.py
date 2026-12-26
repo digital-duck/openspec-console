@@ -12,16 +12,14 @@ from pathlib import Path
 import pytest
 from fastapi.testclient import TestClient
 from sqlmodel import SQLModel
-from streamlit.testing.v1 import AppTest
 
-from helpers import settings_for
+from helpers import open_page, settings_for
 from openspec_ui.api import create_app
 from openspec_ui.config import load_settings
 from openspec_ui.db.repository import SqlRepository
 from openspec_ui.db.session import make_engine
 from openspec_ui.ui.client import ApiClient
 
-APP = str(Path(__file__).parents[1] / "src" / "openspec_ui" / "ui" / "app.py")
 pytestmark = [pytest.mark.regression,
               pytest.mark.skipif(os.environ.get("OPENSPEC_UI_REGRESSION") != "1", reason="set OPENSPEC_UI_REGRESSION=1 to run against the real tool")]
 
@@ -66,10 +64,7 @@ def test_zinet_roadmap_is_readable_without_writing(real):
 
 def test_the_console_picks_the_store_then_zinet(real):
     zinet(real)
-    at = AppTest.from_file(APP, default_timeout=60)
-    at.session_state["_client"] = real
-    at.run()
-    assert not at.exception, at.exception
+    at = open_page(real, timeout=60)  # not the board, which would refresh roadmaps
     stores = at.selectbox(key="roadmap_store")
     assert "openspec-store" in stores.options
     stores.set_value(_checkout_of("zinet", real)).run()

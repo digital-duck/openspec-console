@@ -9,13 +9,12 @@ from fastapi.testclient import TestClient
 from sqlmodel import SQLModel
 from streamlit.testing.v1 import AppTest
 
-from helpers import settings_for
+from helpers import open_page, settings_for
 from openspec_ui.api import create_app
 from openspec_ui.db.repository import SqlRepository
 from openspec_ui.db.session import make_engine
 from openspec_ui.ui.client import ApiClient
 
-APP = str(Path(__file__).parents[1] / "src" / "openspec_ui" / "ui" / "app.py")
 
 
 @pytest.fixture
@@ -29,12 +28,7 @@ def world(tmp_path, monkeypatch):
 
 
 def open_settings(client) -> AppTest:
-    at = AppTest.from_file(APP, default_timeout=30)
-    at.session_state["_client"] = client
-    at.run()
-    at.switch_page("settings_page.py").run()
-    assert not at.exception, at.exception
-    return at
+    return open_page(client, "settings_page.py")
 
 
 def text(at) -> str:

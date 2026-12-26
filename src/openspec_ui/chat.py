@@ -306,6 +306,12 @@ class ChatService:
 
     # --- what a page asks
 
+    def active(self) -> list[dict[str, Any]]:
+        """The running turns of all repos: {repo, change, waiting}. In a repo with one conversation the change is the one that
+        was selected when the message was sent."""
+        return [{"repo": l.repo, "change": l.change or l.asking[1], "waiting": bool(l.pending)}
+                for l in self._repos.values() if l.running]
+
     async def view(self, repo: str, change: Optional[str] = None, after: int = -1) -> dict[str, Any]:
         store = await self._store(repo)
         slot = self._slot(repo, store, change)
@@ -358,6 +364,7 @@ class ChatService:
         archiving = root if message.split()[0] == ARCHIVE_COMMAND else None
         self._check_room(repo, folder, config.max_turns, live, _queued, archiving)
         live.running, live.folder, live.archiving, live.stop_asked = True, folder, archiving, False  # taken before anything is awaited
+        live.asking = (root, change, "")  # not the last turn's change while this one starts; the phase follows below
         try:
             runner = self._factory() if self._factory else make_runner(self.settings, config.runner)
             problem = await asyncio.to_thread(self._sign_in)

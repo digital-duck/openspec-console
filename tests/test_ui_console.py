@@ -11,13 +11,11 @@ from streamlit.testing.v1 import AppTest
 
 import chat_helpers as h
 import roadmap_stub as stub
-from helpers import settings_for
+from helpers import open_page, settings_for
 from openspec_ui.api import create_app
 from openspec_ui.db.repository import SqlRepository
 from openspec_ui.db.session import make_engine
 from openspec_ui.ui.client import ApiClient
-
-APP = str(Path(__file__).parents[1] / "src" / "openspec_ui" / "ui" / "app.py")
 
 
 @pytest.fixture
@@ -38,9 +36,7 @@ def client(tmp_path, base):
 
 
 def page(client, repo="demo") -> AppTest:
-    at = AppTest.from_file(APP, default_timeout=30)
-    at.session_state["_client"] = client
-    at.run()
+    at = open_page(client)
     if repo:
         at.selectbox(key="roadmap_repo").set_value(repo).run()
     assert not at.exception, at.exception
@@ -80,11 +76,7 @@ def test_the_picker_lists_only_registered_repos(client):
 
 def test_an_unregistered_link_shows_nothing_from_it(client, base):
     refresh(page(client))
-    at = AppTest.from_file(APP, default_timeout=30)
-    at.session_state["_client"] = client
-    at.query_params.update({"repo": str(base / "demo"), "view": "specs"})
-    at.run()
-    assert not at.exception, at.exception
+    at = open_page(client, repo=str(base / "demo"), view="specs")
     assert "not a registered repo" in all_text(at) and "graph-store register" in all_text(at)
     assert at.selectbox(key="roadmap_repo").value is None and not at.main.subheader and not at.chat_input
     at.selectbox(key="roadmap_repo").set_value("demo").run()
@@ -180,7 +172,7 @@ def entry(at, name) -> AppTest:
 
 def test_the_controls_are_in_the_sidebar(client):
     at = page(client)
-    assert [s.value for s in at.sidebar.subheader] == ["OpenSpec Console"] and not at.title
+    assert [s.value for s in at.sidebar.subheader] == ["Console"] and not at.title
     picker = at.sidebar.selectbox(key="roadmap_view")
     assert picker.options == ["Milestones", "Specs", "Changes", "Decisions"] and picker.value == "milestones" and not links(at.sidebar)
     at = view(refresh(at), "specs")
@@ -230,13 +222,30 @@ def test_a_spec_shows_its_text(client, base):
 
 def test_a_bookmarked_link_opens_the_same_entry(client, base):
     refresh(page(client))
-    at = AppTest.from_file(APP, default_timeout=30)
-    at.session_state["_client"] = client
-    at.query_params.update({"repo": "demo", "view": "specs", "item": "greeting"})
-    at.run()
-    assert not at.exception, at.exception
+    at = open_page(client, repo="demo", view="specs", item="greeting")
     assert at.selectbox(key="roadmap_repo").value == "demo"
     assert "greeting" in [s.value for s in at.main.subheader]
+
+
+def test_a_link_to_a_change_newer_than_the_roadmap_says_so_until_a_refresh(client, base):
+    refresh(page(client))
+    stub.make_change(base, "add-y", "- [ ] one\n", why="Because.")
+    at = open_page(client, repo="demo", view="changes", item="add-y")
+    assert "add\\-y** is not in this repo's roadmap" in all_text(at) and "click Refresh" in all_text(at)
+    assert [p.label for p in links(at.main)] == ["\U0001F4E6 add-x (1/1)"]  # listed, not picked
+    assert not at.main.subheader and not at.tabs and at.query_params["item"] in ("add-y", ["add-y"])
+    refresh(at)
+    assert "add-y" in [s.value for s in at.main.subheader] and "Because." in all_text(at) and "is not in this" not in all_text(at)
+
+
+def test_picking_another_repo_shows_its_first_change_without_a_note(client, base):
+    (base / "added.txt").write_text("other")
+    stub.make_change(base, "add-o", "- [ ] one\n", repo="other")
+    for name in ("demo", "other"):
+        client.refresh_roadmap(name)
+    at = open_page(client, repo="demo", view="changes", item="add-x")
+    at.selectbox(key="roadmap_repo").set_value("other").run()
+    assert "add-o" in [s.value for s in at.main.subheader] and "is not in this repo" not in all_text(at)
 
 
 # --- snapshots
@@ -819,13 +828,7 @@ def two(tmp_path, base):
 
 
 def store_page(client, **query) -> AppTest:
-    at = AppTest.from_file(APP, default_timeout=30)
-    at.session_state["_client"] = client
-    for k, v in query.items():
-        at.query_params[k] = v
-    at.run()
-    assert not at.exception, at.exception
-    return at
+    return open_page(client, **query)
 
 
 def test_two_stores_offer_a_store_then_only_its_repos(two, base):

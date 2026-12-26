@@ -78,13 +78,24 @@ def test_a_value_that_is_not_offered_is_refused_and_nothing_changes(cfg, key, va
     assert c.path.read_text() == before
 
 
+BUILT_IN = ["opus", "sonnet", "haiku", "fable", "claude-opus-5-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5",
+            "claude-fable-5-2"]
+
+
+def test_the_models_offered_include_a_version_of_each_family(cfg):
+    c = cfg()
+    assert c.choices()["model"] == BUILT_IN
+    c.update({"model": "claude-sonnet-5-5"})
+    assert c.current().model == "claude-sonnet-5-5"
+
+
 def test_models_beyond_the_names_come_only_from_the_file(cfg):
     c = cfg()
-    assert c.choices()["model"] == ["opus", "sonnet", "haiku", "fable"]
+    assert c.choices()["model"] == BUILT_IN
     with pytest.raises(SettingsError):
         c.update({"model": "claude-x-1"})
     write(c, "models: [claude-x-1, opus]\n")
-    assert c.choices()["model"] == ["opus", "sonnet", "haiku", "fable", "claude-x-1"]
+    assert c.choices()["model"] == [*BUILT_IN, "claude-x-1"]
     c.update({"model": "claude-x-1"})
     assert c.current().model == "claude-x-1" and yaml.safe_load(c.path.read_text())["models"] == ["claude-x-1", "opus"]
 

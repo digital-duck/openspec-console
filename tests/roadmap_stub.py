@@ -90,3 +90,37 @@ milestones:
     must: [{change: add-y, size: M}]
     optional: [add-z]
 """
+
+
+# `openspec status --change NAME --json` for the default workflow; each call is noted in <base>/status.log
+OPENSPEC = '''#!{python}
+import json, sys
+from pathlib import Path
+
+base, name = Path({base!r}), sys.argv[sys.argv.index("--change") + 1]
+(base / "status.log").open("a").write(name + "\\n")
+folder = Path.cwd() / "openspec" / "changes" / name
+if name == "broken" or not folder.is_dir():
+    sys.exit("Error: cannot read " + name)
+meta = folder / ".openspec.yaml"
+done = {k for k in ("proposal", "design", "tasks") if (folder / (k + ".md")).is_file()} | ({"specs"} if (folder / "specs").is_dir() else set())
+skipped = {"specs"} if meta.is_file() and "skip_specs: true" in meta.read_text() else set()
+needs = {"proposal": [], "specs": ["proposal"], "design": ["proposal"], "tasks": ["specs", "design"]}
+def status(k):
+    return "done" if k in done else "skipped" if k in skipped else "ready" if set(needs[k]) <= done | skipped else "blocked"
+print(json.dumps({"artifacts": [{"id": k, "status": status(k), "requires": needs[k]} for k in needs]}))
+'''
+
+
+def openspec(base: Path) -> str:
+    return script(base / "openspec", OPENSPEC.replace("{python}", sys.executable).replace("{base!r}", repr(str(base))))
+
+
+def make_change(base: Path, name: str, tasks: str | None = None, why: str | None = None, repo: str = "demo") -> Path:
+    folder = base / repo / "openspec" / "changes" / name
+    folder.mkdir(parents=True, exist_ok=True)
+    if tasks is not None:
+        (folder / "tasks.md").write_text(tasks)
+    if why is not None:
+        (folder / "proposal.md").write_text(f"# Proposal\n\n## Why\n\n{why}\n\n## What Changes\n\n- It.\n")
+    return folder

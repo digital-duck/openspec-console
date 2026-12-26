@@ -8,10 +8,12 @@ OpenSpec root.
 from __future__ import annotations
 
 import json
+import os
 import subprocess
 import threading
 import time
 from collections import defaultdict
+from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Sequence
@@ -21,6 +23,10 @@ from zinet.openspec.roadmap import load_roadmap
 
 REQUIRES = "the Console needs a current `{name}` with `roadmap` and `locations` (set OPENSPEC_UI_STORE_COMMAND to its name or path)"
 CACHE_SECONDS = 3.0  # one page view asks for the registered repos several times
+ROADMAP_FILE = "roadmap.graph.yaml"
+REFRESHES_AT_ONCE = 4
+
+Fingerprint = frozenset[tuple[str, int, int]]
 
 
 class RoadmapError(RuntimeError):
@@ -32,6 +38,23 @@ def _changes(graph) -> list[dict[str, Any]]:
     return [{"change": n.id.removeprefix("change:"), "state": n.meta["state"],
              "tasks": n.meta.get("tasks", {"done": 0, "total": 0}), "milestone": n.meta.get("milestone")}
             for n in graph.concepts if n.meta.get("kind") == "change"]
+
+
+def _fingerprint(base: Path) -> tuple[Fingerprint, int]:
+    """What a roadmap is made from, as (path, size, modified) of each file and folder, and the newest modified time.
+    Folders count too, so that a delete or a move shows."""
+    found = set()
+    paths = [base / "milestones.yaml"]
+    for top in ("changes", "specs"):
+        for folder, _, files in os.walk(base / top):
+            paths += [Path(folder), *(Path(folder, name) for name in files)]
+    for path in paths:
+        try:
+            stat = path.stat()
+        except OSError:  # no plan file, or gone since it was listed
+            continue
+        found.add((str(path), 0 if path.is_dir() else stat.st_size, stat.st_mtime_ns))
+    return frozenset(found), max((modified for *_, modified in found), default=0)
 
 
 def _markdown(base: Path, relative: str) -> str | None:
@@ -59,6 +82,8 @@ class RoadmapTool:
         self.store_dirs: list[Path] = list(found.values())
         self._stores: tuple[float, list[dict[str, Any]]] | None = None
         self._writing: dict[str, threading.Lock] = defaultdict(threading.Lock)  # per repo: two turns can end together
+        self._built_from: dict[str, Fingerprint] = {}  # per repo: its files just before the last refresh, failed ones included
+        self._failed: dict[str, str] = {}  # per repo: why the last refresh failed
 
     @property
     def name(self) -> str:
@@ -127,9 +152,10 @@ class RoadmapTool:
                            "checkout": str(holder), "checkout_name": holder.name})
         return merged
 
-    def stores(self, fresh: bool = False) -> list[dict[str, Any]]:
-        """The registered stores with where their code is: [{id, store, path, missing, url}]."""
-        if not fresh and self._stores and time.monotonic() - self._stores[0] < CACHE_SECONDS:
+    def stores(self, fresh: bool = False, max_age: float = CACHE_SECONDS) -> list[dict[str, Any]]:
+        """The registered stores with where their code is: [{id, store, path, missing, url}]. `max_age`: how old, in seconds,
+        the answer may be."""
+        if not fresh and self._stores and time.monotonic() - self._stores[0] < max_age:
             return self._stores[1]
         for folder in self.store_dirs:
             if not folder.is_dir():
@@ -199,16 +225,63 @@ class RoadmapTool:
         return {"kind": kind, "name": name,
                 "documents": [{"label": label, "path": path, "text": _markdown(base, path)} for label, path in wanted]}
 
+    def _regenerate(self, repo: str) -> None:
+        """Run the command, with the repo's lock held. The fingerprint is taken first, so a file saved meanwhile is noticed later."""
+        before, _ = _fingerprint(Path(self.store(repo)["store"]) / "openspec")
+        self._built_from[repo] = before
+        try:
+            self._graph_store(repo)
+        except RoadmapError as e:
+            self._failed[repo] = str(e)
+            raise
+        self._failed.pop(repo, None)
+
     def refresh(self, repo: str) -> dict[str, Any]:
         with self._writing[repo]:
-            self._graph_store(repo)
+            self._regenerate(repo)
             return self.read(repo)
+
+    def built_from(self, repo: str) -> Fingerprint | None:
+        """The files the repo's roadmap was last made from (or failed to be), as far as this engine knows."""
+        return self._built_from.get(repo)
+
+    def _is_stale(self, repo: str, base: Path) -> bool:
+        now, newest = _fingerprint(base)
+        target = base / ROADMAP_FILE
+        if repo in self._built_from:
+            return now != self._built_from[repo] or (repo not in self._failed and not target.is_file())
+        if not target.is_file() or newest >= target.stat().st_mtime_ns:  # first sight since the engine started
+            return True
+        self._built_from[repo] = now
+        return False
+
+    def refresh_stale(self, stores: list[dict[str, Any]]) -> dict[str, str]:
+        """Refresh the roadmap of each of these stores whose files changed since it was made. Returns why a repo's roadmap
+        could not be refreshed; that refresh is not tried again until one of its files changes."""
+        def check(store: dict[str, Any]) -> str | None:
+            repo, base = store["id"], Path(store["store"]) / "openspec"
+            if not base.is_dir():
+                return f"its OpenSpec folder {base} was not found"
+            with self._writing[repo]:
+                try:
+                    if self._is_stale(repo, base):
+                        self._regenerate(repo)
+                except (RoadmapError, OSError) as e:
+                    return str(e)
+                return self._failed.get(repo)
+
+        with ThreadPoolExecutor(REFRESHES_AT_ONCE) as pool:
+            reasons = list(pool.map(check, stores))
+        return {store["id"]: reason for store, reason in zip(stores, reasons) if reason}
 
     def snapshot(self, repo: str, name: str) -> dict[str, Any]:
         """Save a named snapshot; returns the refreshed roadmap plus `snapshot`, the saved file."""
         if not name.strip():
             raise RoadmapError("Enter a snapshot name")
         with self._writing[repo]:
+            before, _ = _fingerprint(Path(self.store(repo)["store"]) / "openspec")
             out = self._graph_store(repo, f"--snapshot={name}")
+            self._built_from[repo] = before
+            self._failed.pop(repo, None)
         saved = next((line.removeprefix("snapshot ") for line in out.splitlines() if line.startswith("snapshot ")), None)
         return {**self.read(repo), "snapshot": saved}

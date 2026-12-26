@@ -16,6 +16,7 @@ from pydantic import BaseModel
 
 from .agent.base import RunnerUnavailable
 from .app_settings import KEYS, SettingsError, agents
+from .board import Board, with_turns
 from .chat import ChatBusy, ChatError, ChatService
 from .chatlog import ChatLog, LogError
 from .config import Settings
@@ -124,6 +125,7 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
     roadmaps = chat.roadmaps if chat else RoadmapTool(settings.store_command, store_dir=settings.store_dirs, default=settings.store_command_is_default)
     chat = chat or ChatService(repo, settings, roadmaps)
     chatlog = ChatLog(repo, settings.workspace_id)
+    board = Board(roadmaps)
 
     @asynccontextmanager
     async def lifespan(_):
@@ -154,7 +156,7 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
     async def _env_error(_, exc: Exception):
         return JSONResponse({"detail": str(exc)}, status_code=422)
 
-    # roadmaps: reading never writes; only refresh and snapshot run a generating command
+    # roadmaps: reading never writes; only refresh, snapshot and the board run a generating command
     @app.get("/roadmap/repos")
     def roadmap_repos(fresh: bool = False):
         return roadmaps.repos(fresh)
@@ -179,6 +181,12 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
     @app.post("/roadmap/snapshot", status_code=201)
     def snapshot_roadmap(body: SnapshotIn):
         return roadmaps.snapshot(body.repo, body.name)
+
+    # the board of all repos: refreshes the roadmap files that are out of date, so it is a POST
+    @app.post("/board/refresh")
+    async def refresh_board():
+        found = await asyncio.to_thread(board.read)
+        return with_turns(found, chat.active())
 
     # the Console's chat; async, so turns and their pending requests are only touched on the event loop
     @app.get("/chat")
