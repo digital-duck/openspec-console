@@ -214,3 +214,30 @@ def test_the_model_the_agent_reported_is_on_the_finished_event(world):
 def test_no_reported_model_leaves_it_out(world):
     events, _ = turn(world, [{"say": "x"}])
     assert "model" not in events[-1].data
+
+
+# --- the session to resume is not on this machine
+
+@pytest.mark.parametrize("step", [{"missing": True}, {"missing": True, "raise": True}])
+def test_a_missing_session_is_marked(world, step):
+    events, _ = turn(world, [step], request=world.turn_request(session="gone-1"))
+    assert [e.kind for e in events] == [EventKind.ERROR, EventKind.FINISHED]
+    assert events[0].data["session_missing"] is True and "gone-1" in events[0].data["reason"]
+    assert events[-1].data["status"] == "error"
+
+
+def test_another_failure_is_not_marked(world):
+    events, _ = turn(world, [{"fail": "API Error: overloaded"}], request=world.turn_request(session="s-9"))
+    assert events[0].data == {"reason": "API Error: overloaded"}
+    assert events[-1].data["status"] == "error" and events[-1].data["session_id"] == "s-9"
+
+
+@pytest.mark.integration
+@pytest.mark.skipif(os.environ.get("OPENSPEC_UI_INTEGRATION") != "1", reason="runs the real Claude Code CLI; set OPENSPEC_UI_INTEGRATION=1")
+def test_the_real_cli_still_reports_a_missing_session_in_the_words_we_look_for(tmp_path):
+    async def go():
+        request = TurnRequest(cwd=tmp_path, prompt="hi", session_id="00000000-0000-4000-8000-000000000000")
+        return [e async for e in CliRunner().run_turn(request, None)]
+
+    events = asyncio.run(asyncio.wait_for(go(), 60))
+    assert events[0].data.get("session_missing") is True, events

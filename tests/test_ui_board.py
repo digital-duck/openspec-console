@@ -110,7 +110,7 @@ def test_a_card_opens_its_change_when_the_console_showed_another_repo(make):
 
 def test_each_stage_has_its_column_and_count(make):
     at = board(make())
-    assert headings(at) == ["**Planning** 1", "**Ready to apply** 1", "**In progress** 1", "**Complete** 1"]
+    assert headings(at) == ["**Planning** (1)", "**Ready to apply** (1)", "**In progress** (1)", "**Complete** (1)"]
     where = columns(at)
     assert "Planning" in where["new-idea"] and "Ready" in where["ready-one"] and "In progress" in where["going"] and "Complete" in where["add-x"]
 
@@ -188,9 +188,9 @@ def test_a_card_link_is_the_address_the_console_keeps(make, monkeypatch):
 def test_picking_a_repo(make):
     at = board(make())
     pills = at.main.get("button_group")[0]
-    assert [o.content for o in pills.proto.options] == ["All 4", ":blue[\u25CF] demo 3", ":orange[\u25CF] other 1"]
+    assert [o.content for o in pills.proto.options] == ["All (4)", ":blue[\u25CF] demo (3)", ":orange[\u25CF] other (1)"]
     pick(at, "other")
-    assert names(at) == ["going"] and headings(at) == ["**Planning** 0", "**Ready to apply** 0", "**In progress** 1", "**Complete** 0"]
+    assert names(at) == ["going"] and headings(at) == ["**Planning** (0)", "**Ready to apply** (0)", "**In progress** (1)", "**Complete** (0)"]
 
 
 def two_stores(w, monkeypatch, names=("openspec-store", "graph-store")):
@@ -205,7 +205,7 @@ def test_the_store_choice_opens_on_openspec_store(make, monkeypatch):
     box = at.selectbox(key="board_store")
     assert box.options == ["openspec-store", "graph-store", "All"] and box.value == "openspec-store"
     assert set(names(at)) == {"new-idea", "ready-one", "add-x"}  # demo's cards only
-    assert [o.content for o in at.main.get("button_group")[0].proto.options] == ["All 3", ":blue[\u25CF] demo 3"]
+    assert [o.content for o in at.main.get("button_group")[0].proto.options] == ["All (3)", ":blue[\u25CF] demo (3)"]
 
 
 def test_picking_another_store_or_all(make, monkeypatch):
@@ -216,7 +216,7 @@ def test_picking_another_store_or_all(make, monkeypatch):
     assert names(at) == ["going"]
     at.selectbox(key="board_store").set_value("All").run()
     assert set(names(at)) == {"new-idea", "ready-one", "add-x", "going"}
-    assert [o.content for o in at.main.get("button_group")[0].proto.options][0] == "All 4"
+    assert [o.content for o in at.main.get("button_group")[0].proto.options][0] == "All (4)"
 
 
 def test_without_openspec_store_the_choice_opens_on_all(make, monkeypatch):
@@ -273,7 +273,7 @@ def test_archived_changes_are_listed_on_request_newest_first(make):
     at.toggle(key="board_archived").set_value(True).run()
     shown = names(at, "Archived")
     assert len(shown) == 30 and shown[:6] == ["late-5", "late-4", "late-3", "late-2", "late-1", "old-28"]
-    assert headings(at)[-1] == "**Archived** 33" and "30 of 33 are shown" in texts(at) and "Archived 2026-02-05" in html(at)
+    assert headings(at)[-1] == "**Archived** (33)" and "30 of 33 are shown" in texts(at) and "Archived 2026-02-05" in html(at)
 
 
 def test_a_check_shows_new_progress_and_keeps_the_choices(make):
@@ -307,3 +307,28 @@ def test_the_choices_survive_a_visit_to_the_console(make):
     at.query_params.clear()
     at.run()
     assert names(at) == ["ready-one"] and at.text_input(key="board_q").value == "one"
+
+
+def test_clear_empties_the_search_and_puts_store_and_sort_back(make, monkeypatch):
+    w = make()
+    two_stores(w, monkeypatch)
+    at = board(w)
+    at.selectbox(key="board_store").set_value("All").run()
+    at.selectbox(key="board_sort").set_value("Name Z-A").run()
+    at.text_input(key="board_q").set_value("going").run()
+    pick(at, "demo")
+    at.button(key="board_clear").click().run()
+    assert not at.exception, at.exception
+    assert at.text_input(key="board_q").value == "" and at.selectbox(key="board_sort").value == "Name A-Z"
+    assert at.selectbox(key="board_store").value == "openspec-store"
+    assert at.session_state["board_repo"] == "demo"  # the repo pill is not part of Clear
+
+
+def test_the_controls_are_in_the_sidebar_in_order(make, monkeypatch):
+    w = make()
+    two_stores(w, monkeypatch)
+    at = board(w)
+    keys = [e.key for e in at.sidebar if getattr(e, "key", None) and e.key.startswith("board_")]
+    assert keys == ["board_store", "board_sort", "board_q", "board_archived", "board_clear"]
+    assert not [e for e in at.main.get("selectbox")] and not at.main.get("text_input") and not at.main.get("toggle")
+    assert at.main.get("button_group")  # the repo pills stay on the page

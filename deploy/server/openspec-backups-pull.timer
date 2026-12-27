@@ -1,0 +1,11 @@
+[Unit]
+Description=Download the OpenSpec Console backups every day, or at the next start
+
+[Timer]
+OnCalendar=*-*-* 12:00:00
+Persistent=true
+# after a start or a wake-up, give the private network time to connect
+RandomizedDelaySec=5min
+
+[Install]
+WantedBy=timers.target

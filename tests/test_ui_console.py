@@ -891,3 +891,16 @@ def test_the_sync_now_toggle(make):
     assert at.toggle(key="chat_sync_now_demo").value
     at.toggle(key="chat_sync_now_demo").set_value(False).run()
     assert w.view()["sync_now"] is False
+
+
+def test_a_new_agent_session_is_announced_in_the_chat(make):
+    from openspec_ui.chat import SESSION_MISSING
+
+    lost = h.AgentEvent(h.EventKind.ERROR, {"reason": "No conversation found with session ID: x", "session_missing": True})
+    w = make([], [lost], [h.say("Going on.")])
+    w.send()
+    w.wait()
+    w.send("go on")
+    w.wait()
+    at = chat_page(w)
+    assert SESSION_MISSING in chat_text(at) and "Going on." in chat_text(at) and "No conversation found" not in chat_text(at)

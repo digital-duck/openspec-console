@@ -1,0 +1,11 @@
+[Unit]
+Description=Back up the OpenSpec Console database
+
+[Service]
+Type=oneshot
+User=console
+WorkingDirectory=/home/console
+EnvironmentFile=/etc/openspec-console.env
+ExecStart=/usr/bin/python3 /usr/local/lib/openspec-console/backup.py /home/console/backups
+NoNewPrivileges=yes
+UMask=0077

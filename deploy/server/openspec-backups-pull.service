@@ -1,0 +1,7 @@
+# On your computer, in ~/.config/systemd/user/. `openspec-backups` is a host in ~/.ssh/config (docs/DEV/hosted-server.md).
+[Unit]
+Description=Download the OpenSpec Console backups from the server
+
+[Service]
+Type=oneshot
+ExecStart=/usr/bin/python3 %h/.local/lib/openspec-console/pull_backups.py openspec-backups:. %h/openspec/backups/server

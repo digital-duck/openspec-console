@@ -478,7 +478,11 @@ def content(client: ApiClient, repo: str, refresh: bool) -> Optional[str]:
         st.info("No roadmap yet. Click Refresh to generate it.")
         return None
     updated = datetime.fromisoformat(data["modified_at"]).astimezone().strftime("%Y-%m-%d %H:%M")
-    st.caption(f"Updated {updated} | {data['path']}")
+    c1, c2 = st.columns([3, 1], gap="small", vertical_alignment="center")
+    with c1:
+        st.info(f"{data['path']}")
+    with c2:
+        st.text(f"Updated {updated}")
     view = current_view()
     st.query_params.update({**store_params(repo), "repo": repo, "view": view})
     if view == "specs":

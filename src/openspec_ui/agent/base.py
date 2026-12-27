@@ -1,7 +1,8 @@
 """The chat runner interface, what every runner shares, and a scripted fake for tests.
 
 A turn yields `AgentEvent`s and ends with exactly one FINISHED event whose data has `status` (done | error | stopped),
-`session_id`, `usage` (token counts, or None), `duration_ms` (or None) and, when the agent reported one, `model`. Anything that needs the user goes through the
+`session_id`, `usage` (token counts, or None), `duration_ms` (or None) and, when the agent reported one, `model`. An ERROR event
+whose data has `session_missing` says the session to resume does not exist, so nothing was done. Anything that needs the user goes through the
 `ask` callback, which returns only when they have answered; a runner never lets a tool run without that answer.
 """
 
@@ -100,6 +101,15 @@ def finished(status: str, session_id: Optional[str], usage: Any = None, duration
     if model:
         data["model"] = model  # the one the agent reported using; absent when it reported none
     return AgentEvent(EventKind.FINISHED, data)
+
+
+def error_event(reason: str) -> AgentEvent:
+    """A failure, marked when it is that Claude Code does not have the session to resume: sessions are files on the machine
+    that made them, and are cleaned up after a time."""
+    data: dict[str, Any] = {"reason": reason}
+    if "No conversation found with session ID" in reason:
+        data["session_missing"] = True
+    return AgentEvent(EventKind.ERROR, data)
 
 
 def refused_events(denials: Any) -> list[AgentEvent]:

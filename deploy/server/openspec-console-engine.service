@@ -1,0 +1,20 @@
+[Unit]
+Description=OpenSpec Console engine (loopback only)
+Wants=network-online.target
+After=network-online.target
+# An engine that cannot start, for example before `openspec-console migrate`, is not tried for ever.
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+User=console
+WorkingDirectory=/home/console
+EnvironmentFile=/etc/openspec-console.env
+ExecStart=/home/console/venv/bin/openspec-console serve
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

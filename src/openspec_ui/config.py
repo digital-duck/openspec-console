@@ -1,11 +1,12 @@
 """Local configuration, read from environment variables.
 
-Everything is local to the developer's machine: no external services,
-no shared store. Defaults are safe for a single-user demo.
+Everything is on the machine the engine runs on, the developer's own computer or server: no
+external services, no shared store. Defaults are safe for a single-user demo.
 """
 
 from __future__ import annotations
 
+import ipaddress
 import os
 import shutil
 import sys
@@ -23,6 +24,16 @@ def expand_database_url(url: str) -> str:
     return f"{head}:///{Path('~').expanduser()}{rest}" if tilde else url
 
 
+def is_loopback(host: str) -> bool:
+    """Whether only this machine can reach a server that listens on `host`."""
+    if host.lower() == "localhost":
+        return True
+    try:
+        return ipaddress.ip_address(host).is_loopback
+    except ValueError:  # another name, or empty (which means every address)
+        return False
+
+
 @dataclass(frozen=True)
 class Settings:
     # Database URL; the only place the storage backend is chosen.
@@ -38,7 +49,7 @@ class Settings:
     # The checkouts of repo stores that command reads (OPENSPEC_UI_STORE_DIR, several separated by the path separator).
     # Empty: the command finds its own.
     store_dirs: tuple[Path, ...] = ()
-    # v1 is single-user and local: bind to loopback only.
+    # The engine runs a shell for whoever reaches it: loopback only, `serve` refuses anything else.
     bind_host: str = "127.0.0.1"
     bind_port: int = 8001
     # Where UI clients reach the engine API (the Streamlit console uses this).
@@ -89,7 +100,7 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
     if not raw.isascii() or not raw.isdigit() or int(raw) < 1:
         raise ValueError(f"OPENSPEC_UI_MAX_TURNS is {raw!r}; set it to a whole number from 1.")
     return Settings(
-        api_url=get("API_URL", f"http://{host}:{port}"),
+        api_url=get("API_URL", f"http://[{host}]:{port}" if ":" in host else f"http://{host}:{port}"),
         database_url=expand_database_url(get("DATABASE_URL", defaults.database_url)),
         runner=get("RUNNER", defaults.runner).strip().lower(),
         worktree_dir=Path(get("WORKTREE_DIR", str(defaults.worktree_dir))).expanduser(),

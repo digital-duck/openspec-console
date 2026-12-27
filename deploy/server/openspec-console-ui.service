@@ -1,0 +1,19 @@
+[Unit]
+Description=OpenSpec Console pages (loopback only)
+Wants=openspec-console-engine.service
+After=openspec-console-engine.service
+StartLimitIntervalSec=300
+StartLimitBurst=5
+
+[Service]
+User=console
+WorkingDirectory=/home/console
+EnvironmentFile=/etc/openspec-console.env
+ExecStart=/home/console/venv/bin/openspec-console ui --port 8501
+Restart=on-failure
+RestartSec=5
+NoNewPrivileges=yes
+UMask=0077
+
+[Install]
+WantedBy=multi-user.target

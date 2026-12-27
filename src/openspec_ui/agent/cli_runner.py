@@ -14,7 +14,7 @@ from pathlib import Path
 from typing import Any, Optional
 
 from ..runner.events import AgentEvent, EventKind
-from .base import Ask, TurnRequest, agent_env, finished, refused_events, reported_model, tool_event
+from .base import Ask, TurnRequest, agent_env, error_event, finished, refused_events, reported_model, tool_event
 
 log = logging.getLogger(__name__)
 _LINE_LIMIT = 32 * 1024 * 1024
@@ -130,14 +130,14 @@ class CliRunner:
                     yield ev
                 if failed and not self._stopped:
                     reason = obj.get("result") or "; ".join(obj.get("errors") or []) or obj.get("subtype")
-                    yield AgentEvent(EventKind.ERROR, {"reason": str(reason)})
+                    yield error_event(str(reason))
                 status = "stopped" if self._stopped else "error" if failed else "done"
                 yield finished(status, session, obj.get("usage"), obj.get("duration_ms"), model)
             code = await proc.wait()
             if not done:
                 if not self._stopped:
                     detail = (await stderr).decode("utf-8", errors="replace").strip()[-2000:]
-                    yield AgentEvent(EventKind.ERROR, {"reason": detail or f"the agent exited with code {code}"})
+                    yield error_event(detail or f"the agent exited with code {code}")
                 yield finished("stopped" if self._stopped else "error", session, model=model)
         finally:
             if proc is not None and proc.returncode is None:

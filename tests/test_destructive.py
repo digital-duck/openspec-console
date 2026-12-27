@@ -98,3 +98,20 @@ def test_cleanup_that_could_reach_further_still_waits(command):
 ])
 def test_ordinary_docker_commands_are_not_destructive(command):
     assert looks_destructive("Bash", {"command": command}) is None
+
+
+@pytest.mark.parametrize("command", [
+    "find / -name x | xargs rm -rf build", "ls | xargs -n1 rm -rf /tmp/x", "ls | xargs \\\n rm -rf build",
+    "docker ps -aq | xargs docker rm -f dummy", "find . -exec rm -rf build {} +",
+    "docker exec db rm -rf build", "docker exec db rm -rf /tmp/x", "kubectl exec p -- rm -rf build",
+    "ssh prod rm -rf build", "ssh prod 'true; rm -rf build; ls'", "ssh prod <<E\nrm -rf build\nE",
+    "git -C x rm -r build", "git --no-pager rm -r build", "DOCKER_HOST=tcp://prod docker rm -f db"])
+def test_an_rm_run_by_another_command_still_waits(command):
+    assert looks_destructive("Bash", {"command": command})
+
+
+@pytest.mark.parametrize("command", [
+    "docker exec db pg_isready; pytest -q; docker rm -f db; rm -rf build", "if true; then rm -rf build; fi",
+    "for i in 1 2; do rm -rf /tmp/x; done", "/bin/rm -rf build", "pytest || true && rm -rf .pytest_cache"])
+def test_a_cleanup_that_is_its_own_command_runs(command):
+    assert looks_destructive("Bash", {"command": command}) is None

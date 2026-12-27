@@ -15,7 +15,7 @@ import logging
 import subprocess
 import time
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Optional
 
@@ -36,6 +36,8 @@ log = logging.getLogger(__name__)
 BATCH_KINDS = {"apply": ("active", "in progress"), "archive": ("complete", "ready to archive")}  # action -> the state it acts on
 BATCH_WORDS = {"active": "in progress", "complete": "ready to archive", "planned": "planned", "archived": "archived"}
 NOT_SAVED = "Part of this conversation could not be saved to the log."
+SESSION_MISSING = ("Claude Code no longer has the session of this conversation on this machine, so your message was sent in a new "
+                   "one. The agent does not remember what came before; the messages above are only the log.")
 
 
 class ChatError(RuntimeError):
@@ -515,15 +517,13 @@ class ChatService:
                 if live.stop_asked:  # nothing was running that could have been stopped
                     result = {"status": "stopped"}
                     return "stopped"
-            async for event in runner.run_turn(request, lambda tool, inp: self._ask(repo, live, tool, inp)):
-                if event.kind is EventKind.FINISHED:
-                    result = event.data
-                else:
-                    data = event.data
-                    if event.kind is EventKind.ERROR and (request.model or request.effort):
-                        data = {**data, "reason": f"{data.get('reason')} (model and effort set on the Settings page: "
-                                                  f"{request.model or 'default'}, {request.effort or 'default'})"}
-                    self._record(repo, live, event.kind.value, data)
+            result, missing = await self._attempt(repo, live, runner, request)
+            if missing and live.stop_asked:
+                result = {**result, "status": "stopped"}
+            elif missing:
+                self._record(repo, live, "warning", {"reason": SESSION_MISSING})
+                runner = live.runner = self._factory() if self._factory else make_runner(self.settings, runner.name)
+                result, _ = await self._attempt(repo, live, runner, replace(request, session_id=None))
         except WorktreeError as e:  # the agent must not work anywhere else instead
             self._record(repo, live, EventKind.ERROR.value, {"reason": f"The folder for this change could not be made, so nothing was started: {e}"})
         except Exception as e:
@@ -542,6 +542,24 @@ class ChatService:
             finally:
                 live.running, live.runner, live.archiving = False, None, None
         return result.get("status", "error")
+
+    async def _attempt(self, repo: str, live: _Live, runner: ChatRunner, request: TurnRequest) -> tuple[dict[str, Any], bool]:
+        """Run the agent once, logging what it does. Returns its result, and whether it did nothing because the session to
+        resume is not on this machine; that failure is left to the caller."""
+        result: dict[str, Any] = {}
+        missing = acted = False
+        async for event in runner.run_turn(request, lambda tool, inp: self._ask(repo, live, tool, inp)):
+            if event.kind is EventKind.FINISHED:
+                result = event.data
+            elif event.data.get("session_missing") and request.session_id and not acted:
+                missing = True
+            else:
+                acted, data = True, event.data
+                if event.kind is EventKind.ERROR and (request.model or request.effort):
+                    data = {**data, "reason": f"{data.get('reason')} (model and effort set on the Settings page: "
+                                              f"{request.model or 'default'}, {request.effort or 'default'})"}
+                self._record(repo, live, event.kind.value, data)
+        return result, missing
 
     async def _look_at(self, repo: str, change: str, code: Path, path: Path) -> None:
         """Note which files the change's worktree has changed by now."""

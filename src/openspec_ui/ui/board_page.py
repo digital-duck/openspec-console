@@ -88,8 +88,17 @@ def _pick_store(choices: list[str]) -> str:
     return st.session_state["board_store"]
 
 
+def _clear(choices: list[str]) -> None:
+    """The Clear button: no search, the first sort, the store the board opens on. The repo and the Archived switch stay."""
+    st.session_state["board_q"] = ""
+    st.session_state["board_sort"] = next(iter(SORTS))
+    if choices:
+        st.session_state["board_store"] = DEFAULT_STORE if DEFAULT_STORE in choices else ALL_STORES
+
+
 def _filters(changes: list[dict[str, Any]], dots: dict[str, tuple[str, str]], choices: list[str]) -> tuple[str, str, str]:
-    """The controls; returns the picked repo (or ALL), the search text and the sort."""
+    """The controls; returns the picked repo (or ALL), the search text and the sort. The repo pills are on the page, the rest in the
+    sidebar, top to bottom: store, sort, search, Archived, Clear."""
     counts: dict[str, int] = {}
     for card in changes:
         counts[card["repo"]] = counts.get(card["repo"], 0) + 1
@@ -98,15 +107,15 @@ def _filters(changes: list[dict[str, Any]], dots: dict[str, tuple[str, str]], ch
     if st.session_state.get("board_repo") not in counts:
         st.session_state["board_repo"] = ALL
     repo = st.pills("Repo", [ALL, *sorted(counts)], key="board_repo", required=True, label_visibility="collapsed", wrap=True,
-                    format_func=lambda r: f":{dots[r][0]}[\u25CF] {plain(r)} {counts[r]}" if r else f"All {len(changes)}")
-    search, *rest = st.columns([6, 2, 2, 2] if choices else [6, 2, 2], vertical_alignment="center")
-    store, order, archived = rest if choices else (None, *rest)
-    q = search.text_input("Search changes", key="board_q", placeholder="Search changes", icon=":material/search:", label_visibility="collapsed")
-    if store:
-        store.selectbox("Store", choices, key="board_store", label_visibility="collapsed")
-    sort = order.selectbox("Sort", list(SORTS), key="board_sort", label_visibility="collapsed")
-    with archived:
+                    format_func=lambda r: f":{dots[r][0]}[\u25CF] {plain(r)} ({counts[r]})" if r else f"All ({len(changes)})")
+    st.divider()
+    with st.sidebar:
+        if choices:
+            st.selectbox("Store", choices, key="board_store")
+        sort = st.selectbox("Sort", list(SORTS), key="board_sort")
+        q = st.text_input("Search changes", key="board_q", placeholder="Search changes", icon=":material/search:", label_visibility="collapsed")
         st.toggle("Archived", key="board_archived", help=f"Also list the newest {ARCHIVED_SHOWN} archived changes")
+        st.button("Clear", key="board_clear", on_click=_clear, args=(choices,), help="Empty the search and put the store and the sort back")
     for key in ("board_repo", "board_q", "board_sort", "board_archived", *(["board_store"] if choices else [])):
         st.session_state[f"{key}_kept"] = st.session_state[key]
     return repo or ALL, (q or "").strip().casefold(), sort
@@ -194,7 +203,7 @@ def board(client: ApiClient) -> None:
         else:
             mine = SORTS[sort](mine)
         with column:
-            st.markdown(f"{STAGE_ICON.get(stage['id'], '')} **{stage['label']}** {found}")
+            st.markdown(f"{STAGE_ICON.get(stage['id'], '')} **{stage['label']}** ({found})")
             if len(mine) < found:
                 st.caption(f"{len(mine)} of {found} are shown")
             with st.container(height=650, border=False, gap="xsmall", key=f"board_column_{stage['id']}"):

@@ -40,12 +40,16 @@ _TOOL_NAME = re.compile(r"delete|remove|destroy|drop|trash|truncate", re.IGNOREC
 #  - scratch folders: `rm -rf "$d"` after `d=$(mktemp -d)`, or `rm -rf /tmp/x`;
 #  - Docker containers and networks by plain name: `docker rm -f test-db`; never volumes, `-v`, prune, or computed targets;
 #  - generated leftovers in the working folder, by relative path: `rm -rf .pytest_cache build`; never after a `cd`.
-# Everything else, above all a path outside the working folder and the scratch folders, still waits.
+# The `rm` must be the command itself: behind `xargs`, `ssh`, `docker exec`, `git` or the like, its targets or its place are not
+# what the text shows. Everything else, above all a path outside the working folder and the scratch folders, still waits.
 _RM = re.compile(r"(?<![\w.-])(rm|rmdir)(?![\w.-])([^;&|\n]*)")
 _MKTEMP = re.compile(r"(?<![\w$])(\w+)=[\"']?(?:\$\(|`)\s*mktemp\b")
 _TEMP_ROOTS = ("/tmp/", "/var/tmp/", "$TMPDIR/", "${TMPDIR}/")
 _REDIRECT = re.compile(r"^\d*[<>]|^&>")
-_DOCKER_RM = re.compile(r"(?<![\w.-])docker\s+(?:(?:container|network)\s+)?$")  # what must stand before the `rm`
+_DOCKER_RM = re.compile(r"docker\s+(?:(?:container|network)\s+)?")  # all that may stand before the `rm` of a Docker cleanup
+_PLAIN_RM = re.compile(r"(?:command\s+)?(?:(?:/usr)?/bin/)?")  # the same for any other
+_LEAD = re.compile(r"\s*(?:(?:then|do|else|\{|!)\s+)*")  # shell words a command may follow
+_ELSEWHERE = re.compile(r"(?<![\w.-])(?:ssh|exec|xargs|chroot|nsenter)(?![\w.-])")
 _DOCKER_NAME = re.compile(r"[A-Za-z0-9][\w.-]*")
 _LEFTOVERS = {".pytest_cache", "__pycache__", ".mypy_cache", ".ruff_cache", ".tox", "htmlcov", ".coverage", "build", "dist", "tmp"}
 _PART = re.compile(r"\.?\w[\w.-]*")
@@ -73,9 +77,28 @@ def _leftover(target: str) -> bool:
     return all(_PART.fullmatch(p) and p != ".." for p in parts) and any(p in _LEFTOVERS or p.endswith(".egg-info") for p in parts)
 
 
+def _own_words(before: str) -> str:
+    """What stands before an `rm` in its own simple command."""
+    segment = re.split(r"[;&|\n(`]", before.replace("\\\n", " "))[-1]
+    return segment[_LEAD.match(segment).end():]
+
+
+def _inside_another(before: str) -> bool:
+    """Whether the `rm` is in a script handed to a command that runs it somewhere else, such as `ssh host 'a; rm -rf build; b'`."""
+    if not _ELSEWHERE.search(before):
+        return False
+    try:
+        shlex.split(before)
+    except ValueError:  # a quote is still open
+        return True
+    return "<<" in before
+
+
 def _scratch_cleanup(match: re.Match[str], command: str, variables: set[str]) -> bool:
     before = command[:match.start()]
-    if re.search(r"\bgit\s+$", before):
+    own = _own_words(before)
+    docker = _DOCKER_RM.fullmatch(own)
+    if not (docker or _PLAIN_RM.fullmatch(own)) or _inside_another(before):
         return False
     try:
         words = [w for w in shlex.split(match.group(2)) if not _REDIRECT.match(w)]
@@ -83,7 +106,7 @@ def _scratch_cleanup(match: re.Match[str], command: str, variables: set[str]) ->
         return False
     flags = [w for w in words if w.startswith("-")]
     targets = [w for w in words if not w.startswith("-")]
-    if _DOCKER_RM.search(before):  # `docker rm`, `docker container rm`, `docker network rm`: -f and plain names only
+    if docker:  # `docker rm`, `docker container rm`, `docker network rm`: -f and plain names only
         return bool(targets) and all(f in ("-f", "--force") for f in flags) and all(_DOCKER_NAME.fullmatch(t) for t in targets)
     if any(not re.fullmatch(r"-[rRfvdI]+|--(?:recursive|force|verbose|dir)", f) for f in flags):
         return False

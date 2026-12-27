@@ -222,3 +222,13 @@ def test_store_repo_and_change_cascade_down_and_clear_when_a_parent_changes(two_
     at.selectbox(key="log_store").set_value("All").run()  # back to every store: everything is offered again
     assert at.selectbox(key="log_repo").options == ["All", "demo", "zinet"]
     assert at.selectbox(key="log_change").options == ["All", "add-x", "add-z"]
+
+
+def test_the_notice_of_a_new_agent_session_is_shown(world):
+    from openspec_ui.chat import SESSION_MISSING
+
+    repo, client = world
+    s = record(repo, "demo", [("user", {"text": "go on"}), ("warning", {"reason": SESSION_MISSING}), ("message", {"text": "Sure."}),
+                              ("finished", {"status": "done"})])
+    at = open_log(client, session=str(s.id))
+    assert SESSION_MISSING in [w.value for w in at.warning] and not at.error

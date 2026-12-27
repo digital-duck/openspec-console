@@ -81,8 +81,8 @@ def store_table(store: dict[str, Any]) -> None:
 def render() -> None:
     client = get_client()
     st.html(LINK_STYLE)
-    st.title("Settings")
-    st.caption("How the app runs the agent. Permission requests and questions still wait for you; nothing here changes that.")
+    # st.title("Settings")
+    st.info("How the app runs the agent. Permission requests and questions still wait for you; nothing here changes that.")
     try:
         data = client.settings()
     except ApiError as e:

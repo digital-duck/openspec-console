@@ -1,7 +1,8 @@
 """Stand-ins for Claude Code: a `claude` command and a `claude_agent_sdk` module that play the same script.
 
 The script is a list of steps: {"say": text}, {"model": name} (what later messages report),  {"tool": name, "input": {...}} (asked about unless "allowed"), {"env": NAME},
-{"hang": true}. The result carries usage unless "no_usage" is among them. A tool that is allowed is noted in `ran`.
+{"hang": true}, {"fail": reason}, {"missing": true} (as the only step: the session to resume is unknown; "raise": true makes the SDK
+raise it instead of reporting it). The result carries usage unless "no_usage" is among them. A tool that is allowed is noted in `ran`.
 """
 import asyncio
 import json
@@ -11,6 +12,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 USAGE = {"input_tokens": 11, "output_tokens": 7, "cache_read_input_tokens": 100, "cache_creation_input_tokens": 5}
+
+NO_SESSION = "No conversation found with session ID: "
 
 CLAUDE = r'''#!{python}
 import json, os, subprocess, sys, time
@@ -50,6 +53,14 @@ for step in steps:
             open(base + "/ran", "a").write(json.dumps([step["tool"], inp]) + "\n")
         else:
             denials.append({"tool_name": step["tool"], "tool_input": step["input"]})
+failed = next((s for s in steps if "fail" in s or "missing" in s), None)
+if failed:  # as recorded from the real command: the reason is in `errors`, and there is no `result`
+    reason = failed.get("fail") or {no_session!r} + session
+    print(reason, file=sys.stderr)
+    out({"type": "result", "subtype": "error_during_execution", "is_error": True, "duration_ms": 0, "num_turns": 0,
+         "permission_denials": [], "errors": [reason]})
+    server.stdin.close(); server.wait()
+    sys.exit(1)
 result = {"type": "result", "subtype": "success", "is_error": False, "duration_ms": 42, "permission_denials": denials}
 if {"no_usage": True} not in steps:
     result["usage"] = {usage!r}
@@ -64,7 +75,7 @@ def write_script(base: Path, steps: list) -> None:
 
 def claude_command(base: Path) -> str:
     path = base / "claude-stub"
-    path.write_text(CLAUDE.replace("{python}", sys.executable).replace("{base!r}", repr(str(base))).replace("{usage!r}", repr(USAGE)))
+    path.write_text(CLAUDE.replace("{python}", sys.executable).replace("{base!r}", repr(str(base))).replace("{usage!r}", repr(USAGE)).replace("{no_session!r}", repr(NO_SESSION)))
     path.chmod(0o755)
     return str(path)
 
@@ -95,7 +106,8 @@ def sdk_module(base: Path) -> types.ModuleType:
         subtype: str = "success"
         is_error: bool = False
         duration_ms: int = 42
-        result: str = ""
+        result: str | None = ""
+        errors: list | None = None
 
     @dataclass
     class PermissionResultAllow:
@@ -153,6 +165,13 @@ def sdk_module(base: Path) -> types.ModuleType:
                             f.write(json.dumps([step["tool"], inp]) + "\n")
                     else:
                         denials.append({"tool_name": step["tool"], "tool_input": step["input"]})
+            failed = next((s for s in steps if "fail" in s or "missing" in s), None)
+            if failed:
+                reason = failed.get("fail") or NO_SESSION + session
+                if failed.get("raise"):
+                    raise RuntimeError(reason)
+                yield ResultMessage(session, [], None, "error_during_execution", True, 0, None, [reason])
+                return
             yield ResultMessage(session, denials, None if {"no_usage": True} in steps else USAGE)
 
     for cls in (TextBlock, ToolUseBlock, AssistantMessage, ResultMessage, PermissionResultAllow, PermissionResultDeny,

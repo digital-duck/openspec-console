@@ -139,8 +139,11 @@ def show_session(client: ApiClient, session_id: str) -> None:
     except ApiError as e:
         st.error(e.message, title="Cannot open the conversation")
         return
-    st.subheader(session["repo"])
-    st.caption(f"{when(session['started'])} to {when(session['last_active'])} | {plural(session['turns'], 'turn')} | "
+    c1, c2 = st.columns([2,2], gap="small", vertical_alignment="center")   
+    with c1: 
+        st.info(session["repo"])
+    with c2:
+        st.text(f"{when(session['started'])} to {when(session['last_active'])} | {plural(session['turns'], 'turn')} | "
                f"{'open' if session['open'] else 'closed'}")
     for number, turn in enumerate(session["turn_list"], 1):
         show_turn(number, turn)
@@ -151,8 +154,8 @@ def show_session(client: ApiClient, session_id: str) -> None:
 def render() -> None:
     client = get_client()
     st.html(LINK_STYLE)
-    st.title("Chat Log")
-    st.caption("Past and open conversations with the agent. " + NOT_RECORDED)
+    # st.info("Chat Log")
+    # st.info("Past and open conversations with the agent. " + NOT_RECORDED)
     # a link to the current page leaves `?session=` out of the address after one run, so remember it and put it back
     picked = st.query_params.get("session") or st.session_state.get("log_picked")
     if picked:

@@ -7,6 +7,7 @@ import chat_helpers as h
 from openspec_ui.chat import ChatService, sign_in_problem
 from openspec_ui.config import load_settings
 from openspec_ui.roadmap import RoadmapTool
+from openspec_ui.runner.events import AgentEvent, EventKind
 
 
 @pytest.fixture
@@ -295,3 +296,55 @@ def test_accept_all_leaves_destructive_calls_to_the_user(make):
     w.post("answer", id=second["id"], decision="once")
     w.wait()
     assert [r.allow for r in w.agent.replies] == [False, True, True]
+
+
+# --- the agent's session is not on this machine (a moved database, or one Claude Code cleaned up)
+
+def missing():
+    return AgentEvent(EventKind.ERROR, {"reason": "No conversation found with session ID: fake-1", "session_missing": True})
+
+
+def test_a_missing_session_is_replaced_by_a_new_one_in_the_same_turn(make):
+    w = make([h.say("first")], [missing()], [h.say("answered")], [h.say("third")])
+    w.send()
+    w.wait()
+    w.send("go on")
+    view = w.wait()
+    assert [c.session_id for c in w.agent.calls] == [None, "fake-1", None]
+    assert w.agent.calls[2].prompt == w.agent.calls[1].prompt
+    assert h.kinds(view)[3:] == ["user", "warning", "message", "finished"]
+    assert "does not remember" in view["events"][4]["data"]["reason"] and view["events"][-1]["data"]["status"] == "done"
+    assert len(w.repo.chat_turns("default", "demo")) == 2  # one for each message
+    w.send("and on")
+    w.wait()
+    assert w.agent.calls[3].session_id == "fake-3"
+
+
+def test_another_failure_is_shown_and_not_sent_again(make):
+    w = make([h.say("first")], [AgentEvent(EventKind.ERROR, {"reason": "overloaded"})], [])
+    w.send()
+    w.wait()
+    w.send("go on")
+    view = w.wait()
+    assert len(w.agent.calls) == 2 and h.kinds(view)[3:] == ["user", "error", "finished"]
+    w.send("again")
+    w.wait()
+    assert w.agent.calls[2].session_id == "fake-1"
+
+
+def test_a_session_lost_after_the_agent_did_something_is_not_sent_again(make):
+    w = make([], [h.say("working"), missing()])
+    w.send()
+    w.wait()
+    w.send("go on")
+    assert h.kinds(w.wait())[2:] == ["user", "message", "error", "finished"] and len(w.agent.calls) == 2
+
+
+def test_stop_between_the_two_attempts_ends_the_turn(make):
+    w = make([], [missing(), lambda cwd: setattr(w.chat._live("demo"), "stop_asked", True)], [h.say("never")])
+    w.send()
+    w.wait()
+    w.send("go on")
+    view = w.wait()
+    assert len(w.agent.calls) == 2 and h.kinds(view)[2:] == ["user", "finished"]
+    assert view["events"][-1]["data"]["status"] == "stopped"

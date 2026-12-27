@@ -2,7 +2,7 @@
 
 A local web console over [OpenSpec](https://github.com/Fission-AI/OpenSpec) for working with Claude Code over many repositories. It puts a repo's roadmap, specs and changes beside a chat with the agent, so you can read what was agreed, send the next workflow step and answer permission requests in one place. OpenSpec is the contract layer between AI agent and engineer.
 
-Status: single-user and local only. Version 0.1.0 is on [PyPI](https://pypi.org/project/openspec-console/): `pip install openspec-console`.
+Status: for one user, on your own computer or on [your own server](https://github.com/digital-duck/openspec-console/blob/main/docs/DEV/hosted-server.md) reached through a private network. It has no login: never publish it to the internet. Version 0.1.0 is on [PyPI](https://pypi.org/project/openspec-console/): `pip install openspec-console`.
 
 > **Use it with [openspec-store](https://github.com/digital-duck/openspec-store).** The stores (specs and changes, one per repo, kept outside the code repos) are managed by `openspec-store`; this Console reads and writes them through that command, so the two are used together. It is a dependency: installing the Console installs `openspec-store`.
 
@@ -42,7 +42,7 @@ pytest
 
 ## Pages
 
-- **OpenSpec** (opens first): a board of every registered repo's changes in four columns, Planning, Ready to apply, In progress and Complete, with task progress and a mark where the agent is running or waits for you. Filter by repo, search, sort, or list the archived ones; a card's name opens the change in the Console.
+- **OpenSpec** (opens first): a board of every registered repo's changes in four columns, Planning, Ready to apply, In progress and Complete, with task progress and a mark where the agent is running or waits for you. Filter by repo on the page, and by store (with several, `openspec-store` first), search, sort, or list the archived ones in the sidebar; a card's name opens the change in the Console.
 - **Console:** pick a **Store** (when stores live in more than one checkout), then a **Repo**. Views: **Milestones**, **Specs**, **Changes**, **Decisions**. The sidebar chat runs Claude Code in your own checkout; **Explore**, **Design**, **Apply** and **Archive** buttons are short-hand openspec commands sent to agent.
 - **Chat Log:** every recorded conversation, filterable by store, repo, change and date, with search. Read-only.
 - **Settings:** the runner, model, effort and turn limit in force, the store command and checkouts, and the coding agents found.
@@ -62,7 +62,7 @@ Environment variables, all optional, in the shell that runs the engine:
 | `OPENSPEC_UI_MAX_TURNS` | `3` | Most agent turns at once, 1 or more |
 | `OPENSPEC_UI_WORKTREE_DIR` | `~/openspec/worktree` | Where repos registered by URL are cloned |
 | `OPENSPEC_UI_SETTINGS_FILE` | `~/openspec/openspec-ui.settings.yaml` | Where the Settings page keeps your choices |
-| `OPENSPEC_UI_BIND_HOST`, `OPENSPEC_UI_BIND_PORT`, `OPENSPEC_UI_API_URL` | `127.0.0.1`, `8001`, from host and port | Where the engine listens and the page finds it |
+| `OPENSPEC_UI_BIND_HOST`, `OPENSPEC_UI_BIND_PORT`, `OPENSPEC_UI_API_URL` | `127.0.0.1`, `8001`, from host and port | Where the engine listens and the page finds it. The host must be loopback (`127.0.0.1`, `localhost`, `::1`); since the version after 0.1.0 `serve` refuses any other |
 | `OPENSPEC_UI_USER_ID`, `OPENSPEC_UI_WORKSPACE_ID` | `local`, `default` | Stored on every record |
 
 ## Good to know
@@ -93,6 +93,8 @@ openspec-store publish graflang              # does it
 [openspec-store](https://github.com/digital-duck/openspec-store): the companion tool that creates, registers and publishes the stores this Console shows (`register`, `publish`, `locations`, `roadmap`, the search page, the Claude Code skill).
 
 [docs/DEV/console-design.md](https://github.com/digital-duck/openspec-console/blob/main/docs/DEV/console-design.md): the design, and section 14 "Operating reference" with the details: store command and checkouts, limits on running turns, the Settings file, the database, the chat and Apply queues, worktrees for repos cloned from a URL, and decisions.
+
+[docs/DEV/hosted-server.md](https://github.com/digital-duck/openspec-console/blob/main/docs/DEV/hosted-server.md): run the Console on a small server of your own, with backups, and use it from several places.
 
 ## Related projects
 

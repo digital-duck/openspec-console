@@ -7,7 +7,7 @@ import shutil
 from typing import Any, Optional
 
 from ..runner.events import AgentEvent, EventKind
-from .base import API_KEY_VARS, Ask, RunnerUnavailable, TurnRequest, finished, refused_events, reported_model, tool_event
+from .base import API_KEY_VARS, Ask, RunnerUnavailable, TurnRequest, error_event, finished, refused_events, reported_model, tool_event
 
 MISSING = ("The Agent SDK is not installed. Run `pip install 'openspec-console[sdk]'` where the engine runs, "
            "or set OPENSPEC_UI_RUNNER=cli.")
@@ -71,12 +71,13 @@ class SdkRunner:
                             for ev in refused_events(message.permission_denials):
                                 yield ev
                             if failed and not self._stopped:
-                                yield AgentEvent(EventKind.ERROR, {"reason": str(message.result or message.subtype)})
+                                reason = message.result or "; ".join(getattr(message, "errors", None) or []) or message.subtype
+                                yield error_event(str(reason))
                             status = "stopped" if self._stopped else "error" if failed else "done"
                             yield finished(status, session, message.usage, message.duration_ms, model)
         except Exception as e:  # the SDK raises its own errors for a missing CLI or a dead process
             if not self._stopped:
-                yield AgentEvent(EventKind.ERROR, {"reason": f"{type(e).__name__}: {e}"})
+                yield error_event(f"{type(e).__name__}: {e}")
         finally:
             self._client = None
         if not done:

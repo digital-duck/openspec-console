@@ -32,7 +32,7 @@ def ui_command(settings, port: int) -> tuple[list[str], dict[str, str]]:
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
     args = _parser().parse_args(argv)
-    from .config import load_settings
+    from .config import is_loopback, load_settings
 
     settings = load_settings()
     if args.cmd == "migrate":
@@ -45,6 +45,12 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
 
         argv_, env = ui_command(settings, args.port)
         return subprocess.call(argv_, env=env)
+
+    if not is_loopback(settings.bind_host):
+        print(f"openspec-console: OPENSPEC_UI_BIND_HOST is {settings.bind_host!r}, and the engine listens on this machine only "
+              "(127.0.0.1, localhost or ::1): it has no login and runs commands. Remove the variable. To use the Console from "
+              "another device, publish its pages through a private network: docs/DEV/hosted-server.md.", file=sys.stderr)
+        return 1
 
     import uvicorn
 
