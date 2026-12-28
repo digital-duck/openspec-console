@@ -33,6 +33,37 @@ LINK_STYLE = """<style>
 </style>"""
 
 
+# The Console page on a phone. The server does not know the screen's width, so both variants are drawn and these rules pick.
+# They lean on Streamlit's markup: look at the page at 390 px again after upgrading it. A keyed container's height and space
+# belong to the wrapper around it, hence `div:has(> ...)`.
+NARROW_STYLE = """<style>
+@media (min-width: 640.02px) {
+  .st-key-narrow_pick, .st-key-waiting_notice,
+  div:has(> .st-key-narrow_pick), div:has(> .st-key-waiting_notice) { display: none !important; }
+}
+@media (max-width: 640px) {
+  .st-key-roadmap_list, div:has(> .st-key-roadmap_list) { display: none !important; }
+  /* wide content scrolls by itself, not the page */
+  [data-testid="stMarkdownContainer"] table { display: block; max-width: 100%; overflow-x: auto; }
+  [data-testid="stMarkdownContainer"] pre { max-width: 100%; overflow-x: auto; }
+  /* the open chat takes the whole width */
+  [data-testid="stSidebar"][data-collapsed="false"] { width: 100vw !important; min-width: 100vw !important; max-width: 100vw !important; }
+  /* the box of the change's name holds a long name on several lines */
+  .st-key-change_head, div:has(> .st-key-change_head) { height: auto !important; flex: 0 0 auto !important; }
+  .st-key-change_head h3 { font-size: 1.15rem; overflow-wrap: anywhere; }
+  .st-key-change_head [data-testid="stMarkdownContainer"] { margin-bottom: 0; }  /* Streamlit's negative margin clips it */
+  /* a shorter transcript, so a waiting request is nearer the top */
+  .st-key-chat_log, div:has(> .st-key-chat_log) { height: 240px !important; flex-basis: 240px !important; }
+  /* the workflow buttons two to a row instead of one */
+  .st-key-actions [data-testid="stHorizontalBlock"] { flex-direction: row; flex-wrap: wrap; }
+  .st-key-actions [data-testid="stColumn"] { min-width: 0 !important; flex: 1 1 40% !important; }
+  /* answers: tall enough to tap, apart enough not to hit the wrong one */
+  .st-key-answers [data-testid="stHorizontalBlock"] { gap: 0.75rem; }
+  .st-key-answers button { min-height: 2.75rem; }
+}
+</style>"""
+
+
 def get_client() -> ApiClient:
     """The page's client. Tests seed `st.session_state['_client']`.
 

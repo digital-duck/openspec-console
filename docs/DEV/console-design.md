@@ -343,6 +343,20 @@ Not covered: terminal `claude` sessions, a second engine on the same database, e
 
 `OPENSPEC_UI_BIND_HOST` must be a loopback address: `127.0.0.1` (the default), `localhost` or `::1`. **Breaking change after 0.1.0:** `serve` stops with a message when it is anything else, such as `0.0.0.0`. The engine runs commands and has no login, and its check of the Host header can be faked by a caller. The pages listen on `127.0.0.1` too. To use the Console from another device, publish the pages through a private network.
 
+### From a phone
+
+A phone is one more device on the private network; the engine and the pages stay on loopback.
+
+1. Install [Tailscale](https://tailscale.com/download) on the phone and sign in to the account of the computer that runs the Console. Keep a screen lock on the phone: whoever can open the pages can run commands.
+2. On that computer, run `tailscale serve --bg 8501` (the port of the pages) and `tailscale serve status`, which shows the address. A server set up for hosting already does this. Never publish port 8001, and never run `tailscale funnel`, which publishes to the internet.
+3. Open the address in the phone's browser.
+
+If the phone is lost, remove it at once on the Machines page of the Tailscale admin console.
+
+On a screen 640 px wide or less, the Console page changes. A notice in the main area says that the agent waits for your answer, and names other changes that wait; you answer in the chat, which you open with » at the top left and which takes the whole width. A dropdown replaces the list of specs, changes and decisions, so there are no checkboxes: apply or archive several changes from a wider screen. A phone held sideways usually gets the wide layout. The Board is laid out for a phone too; the Chat Log and Settings are not adapted.
+
+The narrow layout is style rules that lean on Streamlit's markup (`NARROW_STYLE` in `ui/shared.py`). After upgrading Streamlit, look at the page at 390 px wide again.
+
 ### Settings page
 
 The **Settings** page (the last page in the menu) shows how the next turn will run and lets you change it without restarting the engine. It has three sections, linked in the sidebar and shown one at a time; the address names the open one (`?section=in-force`, `agent` or `store`). **In force** holds the values in force and the repo store command with its checkouts, **Agent** the choices and the coding agents, **Store & Repo** the stores, their backup and registering repos.
@@ -425,7 +439,7 @@ openspec-console ui                                        # in another, then op
 Only repos registered with `openspec-store` can be picked. One with no code folder recorded (`openspec-store locations` shows which) can be browsed, but its chat is off.
 
 - **Repo** picks a registered repo. The button beside the label reloads the list of repos; the one beside the dropdown refreshes the picked repo's roadmap.
-- The **View** dropdown offers three views: **Milestones** (with unplanned changes), **Specs** and **Changes**. The last two list each entry with its state and show the picked one's `.md` documents, a change's proposal, design and tasks in tabs. Entries are links and the address records repo, view and entry, so it can be bookmarked (`/console_page?repo=ui&view=changes&item=add-roadmap-page`; the same without `console_page`, from when the Console was the first page, still opens it). A link to a change the roadmap does not list says so and shows no other change; Refresh finds it if it is new.
+- The **View** dropdown offers three views: **Milestones** (with unplanned changes), **Specs** and **Changes**. The last two list each entry with its state and show the picked one's `.md` documents, a change's documents in tabs, in the order explore, proposal, specs (the delta specs, picked from a dropdown), design, tasks, verify, review, security. Proposal, design and tasks always show, the others when there is such a document (see [Security, verify and review](#security-verify-and-review)). Entries are links and the address records repo, view and entry, so it can be bookmarked (`/console_page?repo=ui&view=changes&item=add-roadmap-page`; the same without `console_page`, from when the Console was the first page, still opens it). A link to a change the roadmap does not list says so and shows no other change; Refresh finds it if it is new.
 - The roadmap refresh button writes `openspec/roadmap.graph.yaml` in the OpenSpec root that holds the repo's specs; opening the Console only reads. The board refreshes it too, see [The board](#the-board).
 - **Snapshot** (at the bottom of the sidebar) also keeps a dated, named copy in `openspec/roadmaps/`, never overwritten.
 - Milestones come from `openspec/milestones.yaml`, which you write:
@@ -486,12 +500,24 @@ A repo registered from **your own folder** is worked in directly: one folder, on
 
 After updating to this version, run `openspec-console migrate` (`serve` stops and says so when the schema is older).
 
+### Security, verify and review
+
+A change may hold three documents for what a plan and its tests do not settle. None is required: a change without them is applied and archived as before.
+
+- **`security.md`** lists the change's risks, each scored Critical, High, Medium or Low, or says that none was found. The agent writes it after the proposal for every change, unless you say not to. It names the agent and model that assessed; a reviewing person is named only if you give the name. Each High or Critical risk gets a change of its own, `security-<topic>`, so security work can be found later. Nothing checks that this was done.
+- **`verify.md`** is the hand-off: what you must check that tests cannot, how, what should happen, and your verdict. The agent writes it when a task needs a person. It does not tick a task that only you can verify, and it does not fill in the result or the verdict. **Sign off** records who, when and which text; a later edit shows as changed. Signing off with boxes unticked is allowed.
+- **`review.md`** is a review before release, written when you ask: who reviewed, which commits (later commits make it out of date), what was looked at, what was found, what is open and what was not looked at. The decision is yours.
+
+The documents come from an OpenSpec schema, `spec-driven-verify`: `spec-driven` plus `explore`, `security`, `verify` and `review`; `tasks` depends on `security`, so `/openspec-propose` writes it. It is a folder in a store, `openspec/schemas/spec-driven-verify/`, not part of this package: fork it with `openspec schema fork spec-driven spec-driven-verify`, add the artifacts, and name it in the store's `openspec/config.yaml` (`schema:`). The tabs need only the files, and `zinet` 0.4.1 or newer to read them.
+
+The archive skill warns about every document that is missing, optional ones too. To tell it otherwise, add `operations.archive.guidance` to the store's `config.yaml`; it is advice to the agent, so a confirmation may still appear.
+
 ### Decisions
 
 Decisions are kept in `openspec/decisions.yaml` of the repo's OpenSpec root, for you to commit. The file is the record, not the database; no file means no decisions. The **Decisions** view lists them, pending ones first, and the view picker shows how many are pending.
 
 - **The agent's questions** are added as pending, and the agent waits. Answer in the chat or in the Decisions view. If the turn no longer waits, because you stopped it or the engine restarted, the question stays pending and your answer is sent as the next message of the repo's conversation. Permission requests are only logged; they are not decisions.
-- **Approve** records that you approved one document (proposal, design, tasks or a spec delta) as it is now. It is optional, nothing waits for it, and there is no approval of a whole change. If the document is edited later, the page says it changed since approval. If it changed after the page showed it, Approve is refused, so read it again first.
+- **Approve** records that you approved one document (proposal, security, design, tasks, a spec delta, verify or review) as it is now. It names `OPENSPEC_UI_USER_ID` when set, else git's `user.name` in the store's checkout, else `local`; that records who was configured, it does not prove who clicked. On `verify.md` it is called **Sign off**, and the page says **Signed off**; the entry is the same. It is optional, nothing waits for it, and there is no approval of a whole change. If the document is edited later, the page says it changed since approval. If it changed after the page showed it, Approve is refused, so read it again first.
 - **By hand:** a file with one list named `decisions`. A pending entry needs an `id`, a `status` and a `question`:
 
   ```yaml

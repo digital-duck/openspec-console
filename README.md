@@ -8,6 +8,7 @@ Status: for one user, on your own computer or on your own server reached through
 
 - **Records:** the chat's messages, the agent's actions, your permission answers, and each turn's time and token counts. The **Chat Log** page reads it back.
 - **Does not:** require approval of a proposal or design; no workflow step blocks another.
+- **Security, hand-off and review:** a change may hold `security.md`, its risks scored before the tasks are written, `verify.md`, what the agent asks you to check, which you **Sign off**, and `review.md`, a review before release. None is required, and each has its own tab when present. They come with the `spec-driven-verify` schema; see [Security, verify and review](docs/DEV/console-design.md#security-verify-and-review).
 
 ![OpenSpec Console: repo controls, workflow buttons and the chat with Claude Code on the left, a change's task list on the right](https://raw.githubusercontent.com/digital-duck/openspec-console/main/docs/images/OpenSpec-UI-2026-12-22.png)
 
@@ -64,7 +65,7 @@ Environment variables, all optional, in the shell that runs the engine:
 | `OPENSPEC_UI_WORKTREE_DIR` | `~/openspec/worktree` | Where repos registered by URL are cloned |
 | `OPENSPEC_UI_SETTINGS_FILE` | `~/openspec/openspec-ui.settings.yaml` | Where the Settings page keeps your choices |
 | `OPENSPEC_UI_BIND_HOST`, `OPENSPEC_UI_BIND_PORT`, `OPENSPEC_UI_API_URL` | `127.0.0.1`, `8001`, from host and port | Where the engine listens and the page finds it. The host must be loopback (`127.0.0.1`, `localhost`, `::1`); since the version after 0.1.0 `serve` refuses any other |
-| `OPENSPEC_UI_USER_ID`, `OPENSPEC_UI_WORKSPACE_ID` | `local`, `default` | Stored on every record |
+| `OPENSPEC_UI_USER_ID`, `OPENSPEC_UI_WORKSPACE_ID` | `local`, `default` | Stored on every record. An approval names the user id when set, else git's `user.name` |
 
 ## Good to know
 
@@ -96,7 +97,7 @@ openspec-store publish graflang              # does it
 
 [docs/DEV/console-design.md](https://github.com/digital-duck/openspec-console/blob/main/docs/DEV/console-design.md): the design, and section 14 "Operating reference" with the details: store command and checkouts, limits on running turns, the Settings file, the database, the chat and Apply queues, worktrees for repos cloned from a URL, and decisions.
 
-[deploy/server/](https://github.com/digital-duck/openspec-console/tree/main/deploy/server): service files and backup scripts to run the Console on a small server of your own, reached only through a private network.
+[deploy/server/](https://github.com/digital-duck/openspec-console/tree/main/deploy/server): service files and backup scripts to run the Console on a small server of your own, reached only through a private network. To follow and answer the agent from your phone, see "From a phone" in [console-design.md](https://github.com/digital-duck/openspec-console/blob/main/docs/DEV/console-design.md#from-a-phone).
 
 ## Related projects
 

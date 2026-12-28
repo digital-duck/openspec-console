@@ -13,9 +13,9 @@ from typing import Any, Optional
 
 import streamlit as st
 
-from openspec_ui.ui.chat_panel import question_form, show_chat
+from openspec_ui.ui.chat_panel import question_form, show_chat, show_waiting
 from openspec_ui.ui.client import ApiClient, ApiError
-from openspec_ui.ui.shared import (LINK_STYLE, get_client, link_to_setup, plain, resolve_link, selected, store_groups, store_name,  # noqa: F401
+from openspec_ui.ui.shared import (LINK_STYLE, NARROW_STYLE, get_client, link_to_setup, plain, resolve_link, selected, store_groups, store_name,  # noqa: F401
                                    store_params)
 
 STATE_TEXT = {
@@ -29,6 +29,8 @@ SPEC_EMOJI = {"published": "✅", "modifying": "🚧", "draft": "📝"}
 VIEWS = {"milestones": "Milestones", "specs": "Specs", "changes": "Changes", "decisions": "Decisions"}
 DECISION_EMOJI = {"pending": "❓", "answered": "💬", "approved": "✅"}
 CHANGE_TABS = ("proposal", "design", "tasks")
+# the order of a change's tabs, following the workflow; those not in CHANGE_TABS appear only when there is such a document
+TAB_ORDER = ("explore", "proposal", "specs", "design", "tasks", "verify", "review", "security")
 
 
 def item_row(item: dict[str, Any], priority: Optional[str] = None) -> dict[str, Any]:
@@ -84,16 +86,31 @@ def tick_key(name: str) -> str:
     return f"batch_tick_{name}"
 
 
+def pick_item(key: str) -> None:
+    if st.session_state[key]:  # cleared: the address still says what is shown
+        st.query_params["item"] = st.session_state[key]
+
+
 def pick(view: str, repo: str, entries: dict[str, str], tickable: Optional[dict[str, str]] = None,
          progress: Optional[dict[str, str]] = None, titles: Optional[dict[str, str]] = None, strict: bool = False) -> Optional[str]:
     """The list pane: one link per entry, with a checkbox before those in `tickable` (name -> the verb it is ticked for);
     returns the name in the URL, or the first. `strict`: None, with nothing marked, when the URL names an entry not in the list.
-    `titles`: what to show for a name, when it is not the name itself."""
+    `titles`: what to show for a name, when it is not the name itself. A narrow screen shows a dropdown of the same entries in
+    place of the list (`NARROW_STYLE`); both are drawn, as the server does not know the screen's width."""
     picked = st.query_params.get("item")
     if picked not in entries:
         picked = None if strict and picked else next(iter(entries))
     if picked:
         st.query_params["item"] = picked  # a click on a link to the same page does not update the address bar by itself
+    def shown(name: str) -> str:
+        done = progress.get(name, "-") if progress else "-"
+        return f"{entries[name]} {titles[name] if titles else name}" + (f" ({done})" if done != "-" else "")
+
+    key = f"pick_{view}_{repo}"
+    st.session_state[key] = picked  # the address decides; a pick writes the address before the page runs again
+    with st.container(key="narrow_pick"):
+        st.selectbox(f"Pick from {view}", list(entries), index=None, key=key, format_func=shown, label_visibility="collapsed",
+                     placeholder=f"Pick from {view}", on_change=pick_item, args=(key,))
     with st.container(height=650, border=False, gap="xxsmall", key="roadmap_list"):
         for name, emoji in entries.items():
             title = titles[name] if titles else name
@@ -130,12 +147,14 @@ def document_actions(client: ApiClient, repo: str, change: str, document: dict[s
             with st.popover("Request change", type="tertiary"):
                 comment = st.text_area("What should change?", key=draft)
                 sent = st.button("Send to the agent", key=f"doc_request_{key}")
+        # a verify document is signed off rather than approved: the same entry, worded for what the developer did
+        verb, done = ("Sign off", "signed off") if document["label"] == "verify" else ("Approve", "approved")
         approve = ("fingerprint" in document and not broken and (approval is None or approval["changed"])
-                   and st.button("Approve", key=f"doc_approve_{key}", type="tertiary",
-                                 help="Optional: records that you approved this document as it is now. Nothing waits for it."))
+                   and st.button(verb, key=f"doc_approve_{key}", type="tertiary",
+                                 help=f"Optional: records that you {done} this document as it is now. Nothing waits for it."))
         if approval:
             by = f"{when(approval['at'])} by {approval['by'] or 'someone'}"
-            st.caption(f"Changed since it was approved on {by}" if approval["changed"] else f"Approved on {by}")
+            st.caption(f"Changed since it was {done} on {by}" if approval["changed"] else f"{done.capitalize()} on {by}")
     if not (sent or approve):
         return
     try:
@@ -184,6 +203,26 @@ def show_worktree(client: ApiClient, repo: str, change: str, path: str) -> None:
         st.error(e.message, title="The worktree was not removed")
 
 
+def show_document(client: ApiClient, repo: str, kind: str, name: str, document: dict[str, Any], is_open: bool, broken: bool) -> None:
+    if document["text"] is None:
+        st.warning(f"`{document['path']}` is no longer there. Click Refresh.")
+        return
+    if kind == "change":
+        document_actions(client, repo, name, document, is_open, broken)
+    st.markdown(document["text"])
+
+
+@st.fragment  # picking another spec redraws this tab only
+def show_deltas(client: ApiClient, repo: str, change: str, deltas: dict[str, dict[str, Any]], is_open: bool, broken: bool) -> None:
+    """A change's delta specs, one at a time from a list: as tabs, many of them would crowd out the other documents."""
+    title = f"Delta spec ({len(deltas)})"
+    with st.container(horizontal=True, vertical_alignment="center", key=f"delta_row_{repo}_{change}"):
+        st.markdown(title, width="content")
+        label = st.selectbox(title, list(deltas), key=f"delta_{repo}_{change}", label_visibility="collapsed",
+                             format_func=lambda found: found.removeprefix("specs/"))
+    show_document(client, repo, "change", change, deltas[label], is_open, broken)
+
+
 def show_documents(client: ApiClient, repo: str, kind: str, name: str, is_open: bool = False) -> None:
     try:
         payload = client.roadmap_document(repo, kind, name)
@@ -197,9 +236,9 @@ def show_documents(client: ApiClient, repo: str, kind: str, name: str, is_open: 
         show_worktree(client, repo, name, payload["worktree"])
     found = {d["label"]: d for d in documents}
     # a change always offers proposal, design and tasks, so an unwritten one is visible as such
-    # exploration notes come first, as they do in the work, but only when there are some
-    first = [label for label in ("explore",) if label in found] + list(CHANGE_TABS)
-    labels = [*first, *(label for label in found if label not in first)] if kind == "change" else list(found)
+    deltas = {label: d for label, d in found.items() if label.startswith("specs/")} if kind == "change" else {}
+    there = {*CHANGE_TABS, *found, *(["specs"] if deltas else [])}
+    labels = [label for label in TAB_ORDER if label in there] if kind == "change" else list(found)
     if not labels:
         st.caption("No documents.")
         return
@@ -209,14 +248,12 @@ def show_documents(client: ApiClient, repo: str, kind: str, name: str, is_open: 
     for tab, label in zip(st.tabs(labels, default=default, key=f"roadmap_tabs_{kind}_{name}"), labels):
         document = found.get(label)
         with tab:
-            if document is None:
+            if label == "specs" and deltas:
+                show_deltas(client, repo, name, deltas, is_open, bool(broken))
+            elif document is None:
                 st.caption("Not written yet.")
-            elif document["text"] is None:
-                st.warning(f"`{document['path']}` is no longer there. Click Refresh.")
             else:
-                if kind == "change":
-                    document_actions(client, repo, name, document, is_open, bool(broken))
-                st.markdown(document["text"])
+                show_document(client, repo, kind, name, document, is_open, bool(broken))
 
 
 def show_specs(client: ApiClient, repo: str, roadmap: dict[str, Any]) -> None:
@@ -278,9 +315,12 @@ def show_changes(client: ApiClient, repo: str, roadmap: dict[str, Any]) -> Optio
     with right:
         change = changes[name]
         row = item_row(change)
-        st.subheader(name)
-        about = [row["State"], f"tasks {row['Tasks']}", change["milestone"] and f"milestone {change['milestone']}"]
-        st.caption(" | ".join(a for a in about if a))
+        about = [row["State"], f"tasks ({row['Tasks']})", change["milestone"] and f"milestone {change['milestone']}"]
+        head, status = st.columns([2, 2], gap="small", vertical_alignment="center")  # the name in a blue box like the roadmap path
+        with head, st.container(key="change_head"):
+            st.subheader(name)
+        with status:
+            st.text(" | ".join(a for a in about if a))
         if change["state"] == "planned":
             st.info("Planned in `milestones.yaml`; the change has not been created yet.")
         else:
@@ -499,6 +539,14 @@ def render() -> None:
     if "repo" not in st.query_params and "console_place" in st.session_state:  # back from the other page, whose link names nothing
         st.query_params.update(st.session_state["console_place"])
     st.html(LINK_STYLE)
+    st.html(NARROW_STYLE)
+    st.html("""<style>
+    /* the change name and the open document tab are boxed in the colour of st.info(), the signs of what is active */
+    .st-key-change_head { background: rgba(28, 131, 225, 0.1); border-radius: 0.5rem; padding: 0.5rem 1rem; }
+    .st-key-change_head { display: flex; flex-direction: column; justify-content: center; min-height: 3rem; }
+    .st-key-change_head h3, .st-key-change_head [data-testid="stHeading"] { padding: 0; margin: 0; line-height: 1.2; }
+    [data-testid="stTab"][aria-selected="true"], button[role="tab"][aria-selected="true"] { background: rgba(28, 131, 225, 0.1); border-radius: 0.5rem 0.5rem 0 0; margin: 0 0.4rem; padding-left: 0.75rem; padding-right: 0.75rem; }
+    </style>""")
     try:
         with st.sidebar:
             repo, refresh = sidebar(client)
@@ -515,13 +563,16 @@ def render() -> None:
             st.info(f"No repo is registered. Run `{store_name(client)} register <folder>`, or use the Settings page.")
         link_to_setup()
         return
+    notice = st.empty()  # above the content; filled once the chat has been read
     change = content(client, repo, refresh)
     if "repo" in st.query_params:
         st.session_state["console_place"] = st.query_params.to_dict()
     ticked = st.session_state.get("batch_ticked", {}) if current_view() == "changes" else {}
     with st.sidebar:
-        show_chat(client, repo, change, ticked)
+        view = show_chat(client, repo, change, ticked)
         snapshot_form(repo)
+    if view:
+        show_waiting(notice, repo, view)
 
 
 render()

@@ -3,12 +3,14 @@ import multiprocessing
 import os
 import subprocess
 import time
+from dataclasses import replace
 
 import pytest
 import yaml
 
 import chat_helpers as h
 from openspec_ui import decisions as d
+from openspec_ui.config import load_settings
 from test_chat import make  # noqa: F401
 
 ASK = {"questions": [{"question": "Which store?", "header": "Store", "multiSelect": False,
@@ -113,7 +115,9 @@ def approve(w, document, mark=None, change="add-x"):
 
 
 @pytest.fixture
-def world(make):  # noqa: F811
+def world(make, monkeypatch):  # noqa: F811
+    monkeypatch.setenv("GIT_CONFIG_GLOBAL", "/dev/null")  # no git name, whoever runs the tests
+    monkeypatch.setenv("GIT_CONFIG_NOSYSTEM", "1")
     w = make([h.say("ok")], [h.say("ok")])
     w.folder = w.base / "demo" / "openspec" / "changes" / "add-x"
     (w.folder / "proposal.md").write_text("Because.")
@@ -136,6 +140,23 @@ def test_one_document_is_approved_and_an_edit_afterwards_shows(world):
     assert docs(world)["proposal"]["approval"]["changed"] is False and raw(world.base / "demo")[0] == entry
 
 
+@pytest.mark.parametrize("configured, git, named", [
+    (None, "Ada Lovelace", "Ada Lovelace"), ("sec-team", "Ada Lovelace", "sec-team"), (None, None, "local")])
+def test_an_approval_names_the_configured_id_else_gits_name(world, monkeypatch, tmp_path, configured, git, named):
+    if git:
+        config = tmp_path / "gitconfig"
+        config.write_text(f"[user]\n\tname = {git}\n")
+        monkeypatch.setenv("GIT_CONFIG_GLOBAL", str(config))
+    world.chat.settings = replace(world.chat.settings, approver=configured)
+    assert approve(world, "proposal").status_code == 201
+    assert raw(world.base / "demo")[0]["by"] == named
+
+
+def test_the_user_id_variable_is_who_approves(tmp_path):
+    assert load_settings({"OPENSPEC_UI_USER_ID": "ada"}).approver == "ada"
+    assert load_settings({}).approver is None and load_settings({}).user_id == "local"
+
+
 def test_what_was_not_seen_or_is_not_a_document_is_not_approved(world):
     seen = docs(world)["proposal"]["fingerprint"]
     (world.folder / "proposal.md").write_text("Edited meanwhile.")
@@ -154,6 +175,29 @@ def test_an_approval_still_shows_after_archiving(world):
     world.folder.rename(archive / "2026-01-02-add-x")
     world.http.post("/roadmap/refresh", json={"repo": "demo"})
     assert docs(world)["proposal"]["approval"]["changed"] is False
+
+
+def test_a_verify_and_a_review_are_signed_and_a_later_edit_shows(world):
+    (world.folder / "security.md").write_text("No risk found.")
+    (world.folder / "verify.md").write_text("- [ ] look\n")
+    (world.folder / "review.md").write_text("Ready.")
+    world.http.post("/roadmap/refresh", json={"repo": "demo"})
+    assert approve(world, "security").status_code == 201
+    assert approve(world, "verify").status_code == 201 and approve(world, "review").status_code == 201
+    assert docs(world)["verify"]["approval"]["changed"] is False
+    assert docs(world)["tasks"]["approval"] is None  # signing off is about the one document
+    (world.folder / "verify.md").write_text("- [x] look\n")
+    assert docs(world)["verify"]["approval"]["changed"] is True
+    assert docs(world)["review"]["approval"]["changed"] is False
+
+
+def test_an_unsigned_verify_stays_unsigned_after_archiving(world):
+    (world.folder / "verify.md").write_text("- [ ] look\n")
+    archive = world.folder.parent / "archive"
+    archive.mkdir()
+    world.folder.rename(archive / "2026-01-02-add-x")
+    world.http.post("/roadmap/refresh", json={"repo": "demo"})
+    assert docs(world)["verify"]["approval"] is None
 
 
 def test_an_invalid_file_is_shown_everywhere_and_blocks_no_reading(world):

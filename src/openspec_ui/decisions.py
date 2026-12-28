@@ -13,6 +13,7 @@ from __future__ import annotations
 import fcntl
 import hashlib
 import os
+import subprocess
 import tempfile
 import time
 import uuid
@@ -41,8 +42,18 @@ def fingerprint(text: str) -> str:
 
 
 def approvable(document: str) -> bool:
-    """A proposal, design, task list or spec delta. Exploration notes are not something to approve."""
-    return document in ("proposal", "design", "tasks") or document.startswith("specs/")
+    """A proposal, security assessment, design, task list, spec delta, verify (approving it is the sign-off) or review. Exploration notes are not
+    something to approve."""
+    return document in ("proposal", "security", "design", "tasks", "verify", "review") or document.startswith("specs/")
+
+
+def git_name(root: Path) -> Optional[str]:
+    """git's `user.name` as seen in the store's checkout; None when there is none or git cannot say."""
+    try:
+        done = subprocess.run(["git", "-C", str(root), "config", "user.name"], capture_output=True, text=True, timeout=5)
+    except (OSError, subprocess.SubprocessError):
+        return None
+    return done.stdout.strip() or None
 
 
 def now() -> str:

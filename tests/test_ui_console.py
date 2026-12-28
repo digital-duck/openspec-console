@@ -185,7 +185,7 @@ def test_a_change_shows_its_documents_in_tabs(client, base):
     (base / "demo" / "openspec" / "milestones.yaml").write_text(stub.PLAN)
     at = view(refresh(page(client)), "changes")
     assert [p.label for p in links(at.main)] == ["\U0001F4E6 :primary[**add-x**] (1/1)", "\U0001F5D3\ufe0f add-y", "\U0001F5D3\ufe0f add-z"]
-    assert [t.label for t in at.tabs] == ["proposal", "design", "tasks", "specs/greeting"]
+    assert [t.label for t in at.tabs] == ["proposal", "specs", "design", "tasks"]
     assert "Because greetings matter." in all_text(at) and "Not written yet." in all_text(at)
     at = entry(at, "add-y")
     assert at.query_params["item"] == "add-y" and at.query_params["repo"] == "demo"
@@ -202,11 +202,51 @@ def test_exploration_notes_are_the_first_tab_and_open_until_there_are_tasks(clie
     (changes / "idea").mkdir()
     (changes / "idea" / "explore.md").write_text("Only an idea.")
     at = entry(view(refresh(page(client)), "changes"), "add-x")
-    assert [t.label for t in at.tabs] == ["explore", "proposal", "design", "tasks", "specs/greeting"]
+    assert [t.label for t in at.tabs] == ["explore", "proposal", "specs", "design", "tasks"]
     assert opened[-1] == "tasks"
     at = entry(at, "idea")
     assert [t.label for t in at.tabs] == ["explore", "proposal", "design", "tasks"]
     assert opened[-1] == "explore" and "Only an idea." in all_text(at)
+
+
+def test_verify_and_review_follow_tasks_and_only_verify_is_signed_off(client, base):
+    folder = base / "demo" / "openspec" / "changes" / "add-x"
+    at = entry(view(refresh(page(client)), "changes"), "add-x")
+    assert not {"verify", "review"} & {t.label for t in at.tabs}
+    (folder / "verify.md").write_text("Run it and look.")
+    (folder / "review.md").write_text("Nothing open.")
+    at = refresh(at)
+    assert [t.label for t in at.tabs] == ["proposal", "specs", "design", "tasks", "verify", "review"]
+    buttons = {b.key: b.label for b in at.button if b.key and b.key.startswith("doc_approve_")}
+    assert buttons["doc_approve_demo_add-x_verify"] == "Sign off" and buttons["doc_approve_demo_add-x_review"] == "Approve"
+    at.button(key="doc_approve_demo_add-x_verify").click().run()
+    assert any(c.value.startswith("Signed off on ") for c in at.caption)
+    (folder / "verify.md").write_text("Run it again.")
+    at = refresh(at)
+    assert any(c.value.startswith("Changed since it was signed off on ") for c in at.caption)
+
+
+def test_the_security_tab_comes_last(client, base):
+    folder = base / "demo" / "openspec" / "changes" / "add-x"
+    (folder / "security.md").write_text("No risk found.")
+    at = entry(view(refresh(page(client)), "changes"), "add-x")
+    assert [t.label for t in at.tabs] == ["proposal", "specs", "design", "tasks", "security"]
+    assert {b.label for b in at.button if b.key == "doc_approve_demo_add-x_security"} == {"Approve"}
+
+
+def test_delta_specs_share_one_tab_and_are_picked_from_a_list(client, base):
+    delta = base / "demo" / "openspec" / "changes" / "add-x" / "specs" / "audit"
+    delta.mkdir(parents=True)
+    (delta / "spec.md").write_text("Every decision is recorded.")
+    at = entry(view(refresh(page(client)), "changes"), "add-x")
+    assert [t.label for t in at.tabs] == ["proposal", "specs", "design", "tasks"]
+    picker = at.selectbox(key="delta_demo_add-x")
+    assert picker.options == ["audit", "greeting"] and "Every decision is recorded." in all_text(at)
+    picker.select("specs/greeting").run()
+    assert "Every decision is recorded." not in all_text(at) and "ADDED Requirements" in all_text(at)
+    at.button(key="doc_approve_demo_add-x_specs/greeting").click().run()
+    assert at.selectbox(key="delta_demo_add-x").value == "specs/greeting"
+    assert any(c.value.startswith("Approved on ") for c in at.caption)
 
 
 def test_a_spec_shows_its_text(client, base):
@@ -757,7 +797,8 @@ def test_a_running_turn_does_not_redraw_the_page_for_each_message():
     seen = {"session": "s", "last_seq": 1, "running": True, "accept_all": False, "pending": []}
     from openspec_ui.ui.chat_panel import changed
 
-    assert not changed(seen, {**seen, "last_seq": 5, "pending": ["a"]})
+    assert not changed(seen, {**seen, "last_seq": 5})
+    assert changed(seen, {**seen, "pending": ["a"]})  # for the notice in the main area of a phone
     assert changed(seen, {**seen, "accept_all": True}) and changed(seen, {**seen, "running": False})
     idle = {**seen, "running": False}
     assert changed(idle, {**idle, "last_seq": 5}) and changed(idle, {**idle, "pending": ["a"]})
@@ -904,3 +945,88 @@ def test_a_new_agent_session_is_announced_in_the_chat(make):
     w.wait()
     at = chat_page(w)
     assert SESSION_MISSING in chat_text(at) and "Going on." in chat_text(at) and "No conversation found" not in chat_text(at)
+
+
+# --- on a phone: both variants are drawn and the style rules pick one, so these look at what is drawn
+
+def two_changes(make, *turns):
+    w = make(*turns)
+    with_open_changes(w, "add-a")
+    return w
+
+
+def picker(at, name="changes"):
+    return at.selectbox(key=f"pick_{name}_demo")
+
+
+def test_the_dropdown_picks_the_change_shown_and_chatted_about(make):
+    at = view(refresh(chat_page(two_changes(make))), "changes")
+    assert picker(at).value == at.query_params["item"] == "add-a"
+    assert picker(at).options == ["\U0001F6A7 add-a (0/1)", "\U0001F4E6 add-x (1/1)"]
+    at = picker(at).set_value("add-x").run()
+    assert at.query_params["item"] == "add-x" and "add-x" in [s.value for s in at.main.subheader]
+    assert "**add-x** · phase" in chat_text(at)
+    at = entry(at, "add-a")  # a link of the list moves the dropdown too
+    assert picker(at).value == "add-a"
+    at = picker(at).set_value(None).run()  # cleared: what the address says stays
+    assert not at.exception and at.query_params["item"] == "add-a" and picker(at).value == "add-a"
+
+
+def test_the_dropdown_follows_a_link_and_picks_nothing_for_an_unknown_change(make):
+    w = two_changes(make)
+    refresh(chat_page(w))
+    client = ApiClient("http://engine.test", http=w.http)
+    at = open_page(client, repo="demo", view="changes", item="add-x")
+    assert picker(at).value == "add-x"
+    at = open_page(client, repo="demo", view="changes", item="add-none")
+    assert picker(at).value is None and not at.tabs and at.query_params["item"] == "add-none"
+
+
+def test_specs_and_decisions_have_the_dropdown_too(make):
+    at = view(refresh(chat_page(make())), "specs")
+    assert picker(at, "specs").value == "greeting"
+    at = picker(view(at, "changes")).set_value("add-x").run()
+    at.button(key="doc_approve_demo_add-x_tasks").click().run()
+    at = view(at, "decisions")
+    assert picker(at, "decisions").value == at.query_params["item"]
+
+
+def waiting_notice(at) -> list[str]:
+    return [w.value for w in at.main.warning]
+
+
+def test_the_page_carries_the_rules_for_a_narrow_screen(make):
+    from openspec_ui.ui.shared import NARROW_STYLE
+
+    at = view(refresh(chat_page(make())), "changes")
+    assert NARROW_STYLE in [e.proto.body for e in at.get("html")]
+    for key in ("narrow_pick", "waiting_notice", "roadmap_list", "change_head", "chat_log", "actions", "answers"):
+        assert f".st-key-{key}" in NARROW_STYLE
+
+
+def test_a_waiting_request_is_told_in_the_main_area_and_shown_in_full(make):
+    command = "git log " + "--a-very-long-option " * 20
+    w = make([("ask", "Bash", {"command": command})])
+    at = chat_page(w)
+    assert not waiting_notice(at)
+    w.send("go")
+    w.waiting()
+    at = at.run()
+    assert len(waiting_notice(at)) == 1 and "waits for your answer" in waiting_notice(at)[0]
+    shown = at.sidebar.code[0]
+    assert shown.value == command and shown.proto.wrap_lines
+    at.button(key=f"chat_once_{w.view()['pending'][0]['id']}").click().run()
+    at = finish(w, at)
+    assert not waiting_notice(at)
+
+
+def test_another_change_that_waits_is_named_with_a_link(make, monkeypatch):
+    real = ApiClient.chat
+    others = [{"change": "add-a", "running": True, "waiting": True}, {"change": "add-b", "running": True, "waiting": False}]
+    monkeypatch.setattr(ApiClient, "chat", lambda *a, **k: {**real(*a, **k), "others": others})
+    at = chat_page(make())
+    assert not waiting_notice(at)  # nothing waits in the shown conversation
+    found = links(at.main)
+    assert [p.label for p in found] == ["**add-a** waits for your answer"]
+    assert parse_qs(found[0].query_string)["item"] == ["add-a"]
+

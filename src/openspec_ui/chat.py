@@ -776,7 +776,8 @@ class ChatService:
             raise ChatError(f"The {document} changed since this page showed it. Read it again before approving.")
         root = Path(store["store"])
         live = self._live(repo, self._slot(repo, store, change))
-        decisions.approve(root, change, document, self._phase(repo, live, store, change), mark, self.settings.user_id)
+        name = self.settings.approver or await asyncio.to_thread(decisions.git_name, root) or self.settings.user_id
+        decisions.approve(root, change, document, self._phase(repo, live, store, change), mark, name)
         return {"approved": True}
 
     async def request_change(self, repo: str, change: str, document: str, comment: str) -> dict[str, Any]:

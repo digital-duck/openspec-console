@@ -60,6 +60,7 @@ class Settings:
     max_turns: int = 3
     # Single-user defaults; carried on records so v2 can add real users.
     user_id: str = "local"
+    approver: str | None = None  # who an approval names, when OPENSPEC_UI_USER_ID is set; None: git's user.name
     workspace_id: str = "default"
 
 
@@ -112,5 +113,6 @@ def load_settings(env: dict[str, str] | None = None) -> Settings:
         max_turns=int(raw),
         settings_file=Path(get("SETTINGS_FILE", str(defaults.settings_file))).expanduser(),
         user_id=get("USER_ID", defaults.user_id),
+        approver=get("USER_ID", "").strip() or None,
         workspace_id=get("WORKSPACE_ID", defaults.workspace_id),
     )

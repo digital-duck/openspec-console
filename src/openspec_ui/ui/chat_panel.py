@@ -182,8 +182,9 @@ def summary(view: dict[str, Any]) -> dict[str, Any]:
 
 
 def changed(seen: dict[str, Any], now: dict[str, Any]) -> bool:
-    """Whether the page is out of date. A running turn redraws its own transcript, so only what lies outside it counts."""
-    keys = ("session", "running", "accept_all", "decisions", "others") if seen["running"] else tuple(seen)
+    """Whether the page is out of date. A running turn redraws its own transcript, so only what lies outside it counts; a
+    request that arrives or is answered counts too, for the notice in the main area."""
+    keys = ("session", "running", "accept_all", "pending", "decisions", "others") if seen["running"] else tuple(seen)
     return any(seen.get(k) != now.get(k) for k in keys)
 
 
@@ -209,10 +210,10 @@ def transcript(client: ApiClient, repo: str, change: Optional[str]) -> None:
         if not view["events"]:
             st.caption("Ask about the repo, or type a skill such as `/openspec-explore`.")
         answered = replies(view["events"], view["running"])
-        for event in view["events"]:
+        for n, event in enumerate(view["events"]):
             show_event(event)
-            if event["seq"] in answered:
-                copy_button(answered[event["seq"]], f"copy_{view['session']}_{event['seq']}")
+            if event["seq"] in answered:  # the position keeps the key unique even if two events were to share a seq
+                copy_button(answered[event["seq"]], f"copy_{view['session']}_{event['seq']}_{n}")
     for item in view["pending"]:
         (show_question if item["kind"] == "question" else show_permission)(client, repo, item)
     if view["running"] and not view["pending"]:
@@ -342,13 +343,25 @@ def show_others(repo: str, others: Optional[list[dict[str, Any]]]) -> None:
         st.page_link("console_page.py", label=label, query_params=params, icon="\u2753" if other["waiting"] else "\u23F3")
 
 
-def show_chat(client: ApiClient, repo: str, change: Optional[str], ticked: Optional[dict[str, str]] = None) -> None:
-    """Call inside `with st.sidebar`."""
+def show_waiting(place: Any, repo: str, view: dict[str, Any]) -> None:
+    """What waits for an answer, for the main area of a narrow screen, where the chat is a closed drawer. Hidden on a wide one."""
+    waiting = [o for o in view.get("others") or [] if o["waiting"]]
+    if not (view["pending"] or waiting):
+        return
+    with place.container(key="waiting_notice"):
+        if view["pending"]:
+            st.warning("The agent waits for your answer. Open the chat (\u00bb, top left) to give it.", icon="\u2753")
+        show_others(repo, waiting)
+
+
+def show_chat(client: ApiClient, repo: str, change: Optional[str],
+              ticked: Optional[dict[str, str]] = None) -> Optional[dict[str, Any]]:
+    """Call inside `with st.sidebar`. Returns the chat view it read, if it could."""
     try:
         view = chat_view(client, repo, change)
     except ApiError as e:
         st.error(e.message, title="Cannot read the chat")
-        return
+        return None
     running = view["running"]
     st.session_state[f"chat_seen_{repo}"] = summary(view)
     if message := st.session_state.pop("chat_error", None):
@@ -375,3 +388,4 @@ def show_chat(client: ApiClient, repo: str, change: Optional[str], ticked: Optio
         st.session_state["chat_error"] = e.message
     if message or stop or new:
         st.rerun()
+    return view
