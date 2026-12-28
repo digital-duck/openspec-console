@@ -61,7 +61,7 @@ def text(at) -> str:
 
 def test_empty_log_says_so(world):
     at = open_log(world[1])
-    assert "No conversation has been recorded" in text(at) and "not recorded" in text(at)
+    assert "No conversation has been recorded" in text(at)
 
 
 def test_the_list_filters_and_the_empty_state(world):

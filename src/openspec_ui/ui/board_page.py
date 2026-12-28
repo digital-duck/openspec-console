@@ -10,7 +10,7 @@ from typing import Any
 import streamlit as st
 
 from openspec_ui.ui.client import ApiClient, ApiError
-from openspec_ui.ui.shared import LINK_STYLE, get_client, plain
+from openspec_ui.ui.shared import LINK_STYLE, get_client, link_to_setup, plain
 
 CHECK_EVERY = 10  # seconds
 ARCHIVED_SHOWN = 30
@@ -41,6 +41,8 @@ SORTS = {"Name A-Z": lambda cards: sorted(cards, key=_name),
          "Least done first": lambda cards: sorted(cards, key=lambda c: (_progress(c), _name(c)))}
 
 STYLE = """<style>
+/* the repo pills sit in a box coloured like st.info(), as on the Console page */
+.st-key-board_repos { background: rgba(28, 131, 225, 0.1); border-radius: 0.5rem; padding: 1rem; margin-bottom: 0.5rem; }
 [class*="st-key-board_card_"] { padding: 0.6rem 0.8rem; }
 [class*="st-key-board_card_"] [data-testid="stPageLink"] a { padding: 0; min-height: 0; }
 [class*="st-key-board_card_"] [data-testid="stPageLink"] p { font-size: 0.88rem; line-height: 1.3; }
@@ -106,9 +108,9 @@ def _filters(changes: list[dict[str, Any]], dots: dict[str, tuple[str, str]], ch
         _keep(key)
     if st.session_state.get("board_repo") not in counts:
         st.session_state["board_repo"] = ALL
-    repo = st.pills("Repo", [ALL, *sorted(counts)], key="board_repo", required=True, label_visibility="collapsed", wrap=True,
-                    format_func=lambda r: f":{dots[r][0]}[\u25CF] {plain(r)} ({counts[r]})" if r else f"All ({len(changes)})")
-    st.divider()
+    with st.container(key="board_repos"):
+        repo = st.pills("Repo", [ALL, *sorted(counts)], key="board_repo", required=True, label_visibility="collapsed", wrap=True,
+                        format_func=lambda r: f":{dots[r][0]}[\u25CF] {plain(r)} ({counts[r]})" if r else f"All ({len(changes)})")
     with st.sidebar:
         if choices:
             st.selectbox("Store", choices, key="board_store")
@@ -178,6 +180,12 @@ def board(client: ApiClient) -> None:
             st.error("The engine is older than this page. Restart `openspec-console serve` when no turn is running.")
         else:
             st.error(e.message, title="Cannot show the board")
+            if e.status:  # the engine answered: a store may be missing
+                link_to_setup()
+        return
+    if data.get("repos") == 0:  # an older engine does not say
+        st.info("No repo is registered yet.")
+        link_to_setup()
         return
     _notes(data)
     _keep("board_archived")

@@ -16,7 +16,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime, timezone
 from pathlib import Path
-from typing import Any, Sequence
+from typing import Any, Callable, Sequence
 
 from zinet import load_graph
 from zinet.openspec.roadmap import load_roadmap
@@ -79,11 +79,21 @@ class RoadmapTool:
             if str(each).strip():
                 path = Path(each).expanduser()
                 found.setdefault(path.resolve(), path)
-        self.store_dirs: list[Path] = list(found.values())
+        self.store_dirs: list[Path] = list(found.values())  # from the environment; those added on the page come from `added`
+        self.added: Callable[[], list[Path]] = list
         self._stores: tuple[float, list[dict[str, Any]]] | None = None
         self._writing: dict[str, threading.Lock] = defaultdict(threading.Lock)  # per repo: two turns can end together
         self._built_from: dict[str, Fingerprint] = {}  # per repo: its files just before the last refresh, failed ones included
         self._failed: dict[str, str] = {}  # per repo: why the last refresh failed
+
+    def _added(self) -> list[Path]:
+        """The checkouts added on the Settings page that the environment does not name."""
+        known = {d.resolve() for d in self.store_dirs}
+        return [d for d in self.added() if d.resolve() not in known]
+
+    def forget(self) -> None:
+        """The next question about repos is asked again."""
+        self._stores = None
 
     @property
     def name(self) -> str:
@@ -93,7 +103,7 @@ class RoadmapTool:
     def info(self, version: bool = False) -> dict[str, Any]:
         """Which command and checkout are in force. The version costs a subprocess, so it is asked for only on request."""
         found: dict[str, Any] = {"command": self.binary, "name": self.name, "store_dirs": [str(d) for d in self.store_dirs],
-                                 "version": None}
+                                 "added_dirs": [str(d) for d in self._added()], "version": None}
         if version:
             try:
                 done = subprocess.run([self.binary, "--version"], capture_output=True, text=True, timeout=5)
@@ -160,7 +170,18 @@ class RoadmapTool:
         for folder in self.store_dirs:
             if not folder.is_dir():
                 raise RoadmapError(f"OPENSPEC_UI_STORE_DIR has {str(folder)!r}, which is not a folder")
-        found = self._merged([(folder, self._locations(folder)) for folder in self.store_dirs] if self.store_dirs else [(None, self._locations(None))])
+        added = self._added()
+        for folder in added:
+            if not folder.is_dir():
+                raise RoadmapError(f"`checkouts` in the settings file has {str(folder)!r}, which is not a folder")
+        answers: list[tuple[Path | None, list[dict[str, Any]]]] = [(folder, self._locations(folder)) for folder in (*self.store_dirs, *added)]
+        if not self.store_dirs:  # the command's own checkout, which a new user does not have
+            try:
+                answers.insert(0, (None, self._locations(None)))
+            except RoadmapError:
+                if not added:
+                    raise
+        found = self._merged(answers)
         self._stores = (time.monotonic(), found)
         return found
 

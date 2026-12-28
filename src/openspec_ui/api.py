@@ -22,6 +22,7 @@ from .chatlog import ChatLog, LogError
 from .config import Settings
 from .decisions import DecisionError
 from .roadmap import RoadmapError, RoadmapTool
+from .setup import SetupBusy, SetupError, SetupService
 
 
 # The engine is for this machine only: the names a request may address it by, and pages that may call it.
@@ -112,6 +113,30 @@ class SettingsIn(BaseModel):
     model: Optional[str] = None
     effort: Optional[str] = None
     max_turns: Optional[int] = None
+    pi_model: Optional[str] = None
+
+
+class StoreIn(BaseModel):
+    """A new store by name, or one that exists by folder or git URL."""
+
+    name: Optional[str] = None
+    source: Optional[str] = None
+
+
+class BackupIn(BaseModel):
+    store: str
+    remote: Optional[str] = None
+    allow_public: bool = False
+
+
+class RegisterIn(BaseModel):
+    source: str
+    store: str
+    id: Optional[str] = None
+
+
+class ExamplesIn(BaseModel):
+    pick: Optional[list[str]] = None
 
 
 def _host(value: str) -> Optional[str]:
@@ -126,10 +151,12 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
     chat = chat or ChatService(repo, settings, roadmaps)
     chatlog = ChatLog(repo, settings.workspace_id)
     board = Board(roadmaps)
+    setup = SetupService(chat.roadmaps, chat)
 
     @asynccontextmanager
     async def lifespan(_):
         yield
+        setup.shutdown()
         await chat.shutdown()  # no agent process outlives the engine
 
     app = FastAPI(title="openspec-ui engine", version="0.1.0", lifespan=lifespan)
@@ -148,6 +175,10 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
     @app.exception_handler(LogError)
     async def _log_error(_, exc: LogError):
         return JSONResponse({"detail": str(exc)}, status_code=exc.status)
+
+    @app.exception_handler(SetupError)
+    async def _setup_error(_, exc: SetupError):
+        return JSONResponse({"detail": str(exc)}, status_code=409 if isinstance(exc, SetupBusy) else 400)
 
     @app.exception_handler(DecisionError)
     @app.exception_handler(SettingsError)
@@ -260,7 +291,7 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
             values = app_settings.values()
         except SettingsError as e:
             error = str(e)
-        problem = chat._sign_in()
+        problem = chat.agent_problem()
         return {"values": values, "error": error, "file": str(app_settings.path), "choices": app_settings.choices(),
                 "agents": agents(), "store": roadmaps.info(version=True), "sign_in": {"ok": problem is None, "problem": problem}}
 
@@ -269,6 +300,39 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
         changes = {k: getattr(body, k) for k in body.model_fields_set if k in KEYS}
         chat.app_settings.update(changes)
         return get_settings()
+
+    # setting up stores and repos; what changes something is a job that `GET /setup` reports
+    @app.get("/setup")
+    def get_setup():
+        return setup.state()
+
+    @app.get("/setup/backups")
+    def setup_backups():
+        return {"backups": setup.backups()}
+
+    @app.post("/setup/store", status_code=202)
+    def setup_store(body: StoreIn):
+        return setup.connect(body.source) if body.source is not None else setup.create(body.name or "")
+
+    @app.post("/setup/backup", status_code=202)
+    def setup_backup(body: BackupIn):
+        return setup.push(body.store, body.remote, body.allow_public)
+
+    @app.post("/setup/preview")
+    def setup_preview(body: RegisterIn):
+        return setup.preview(body.source, body.store, body.id)
+
+    @app.post("/setup/register", status_code=202)
+    def setup_register(body: RegisterIn):
+        return setup.register(body.source, body.store, body.id)
+
+    @app.post("/setup/examples", status_code=202)
+    def setup_examples(body: ExamplesIn):
+        return setup.examples(body.pick)
+
+    @app.post("/setup/source", status_code=202)
+    def setup_source():
+        return setup.source()
 
     # the Chat Log: reading only
     @app.get("/log/sessions")

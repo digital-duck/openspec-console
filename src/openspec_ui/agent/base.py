@@ -96,10 +96,11 @@ def reported_model(name: Any) -> Optional[str]:
 
 
 def finished(status: str, session_id: Optional[str], usage: Any = None, duration_ms: Optional[int] = None,
-             model: Optional[str] = None) -> AgentEvent:
+             model: Optional[str] = None, provider: Optional[str] = None, agent_version: Optional[str] = None) -> AgentEvent:
     data = {"status": status, "session_id": session_id, "usage": usage_of(usage), "duration_ms": duration_ms}
     if model:
         data["model"] = model  # the one the agent reported using; absent when it reported none
+    data.update({k: v for k, v in (("provider", provider), ("agent_version", agent_version)) if v})
     return AgentEvent(EventKind.FINISHED, data)
 
 

@@ -103,13 +103,13 @@ Streamlit page --HTTP--> FastAPI engine --> runner --> Claude Code
                           phase, prompts)                also: store folder
 ```
 
-- **Two runners**, chosen by `OPENSPEC_UI_RUNNER=cli|sdk`. `cli` (`claude -p`) is the default and needs nothing new. The Agent SDK is an optional install. No planned feature requires it.
+- **Three runners**, chosen by `OPENSPEC_UI_RUNNER=cli|sdk|pi` (`pi` is described in section 14). `cli` (`claude -p`) is the default and needs nothing new. The Agent SDK is an optional install. No planned feature requires it.
 - **Permissions:** whatever your Claude Code settings already allow runs without asking. Anything else is shown in the chat: Allow once, Allow for this session, Deny. With `claude -p` this uses `--permission-prompt-tool` and a small local helper.
 - **Questions** from the agent appear in the chat with their options.
 - **Your skills, `CLAUDE.md` and settings** apply as in the terminal.
 - **Billing:** your Claude subscription. API-key variables are removed from the agent's environment.
 - **Where it works:** directly in your checkout, not in a per-run worktree. Git is the undo.
-- **Local only:** the engine listens on loopback and accepts requests from its own machine only. On a server the pages are published through a private network, see [hosted-server.md](hosted-server.md).
+- **Local only:** the engine listens on loopback and accepts requests from its own machine only. On a server the pages are published through a private network.
 
 To be verified first (the first tasks): subscription billing, permission prompts, agent questions, skill commands and the second folder, with `claude -p` and then the SDK.
 
@@ -341,28 +341,47 @@ Not covered: terminal `claude` sessions, a second engine on the same database, e
 
 ### Where the engine listens
 
-`OPENSPEC_UI_BIND_HOST` must be a loopback address: `127.0.0.1` (the default), `localhost` or `::1`. **Breaking change after 0.1.0:** `serve` stops with a message when it is anything else, such as `0.0.0.0`. The engine runs commands and has no login, and its check of the Host header can be faked by a caller. The pages listen on `127.0.0.1` too. To use the Console from another device, publish the pages through a private network: [hosted-server.md](hosted-server.md).
+`OPENSPEC_UI_BIND_HOST` must be a loopback address: `127.0.0.1` (the default), `localhost` or `::1`. **Breaking change after 0.1.0:** `serve` stops with a message when it is anything else, such as `0.0.0.0`. The engine runs commands and has no login, and its check of the Host header can be faked by a caller. The pages listen on `127.0.0.1` too. To use the Console from another device, publish the pages through a private network.
 
 ### Settings page
 
-The **Settings** page (the last page in the menu) shows how the next turn will run and lets you change it without restarting the engine:
+The **Settings** page (the last page in the menu) shows how the next turn will run and lets you change it without restarting the engine. It has three sections, linked in the sidebar and shown one at a time; the address names the open one (`?section=in-force`, `agent` or `store`). **In force** holds the values in force and the repo store command with its checkouts, **Agent** the choices and the coding agents, **Store & Repo** the stores, their backup and registering repos.
 
 - **In force:** for the runner, model, effort and the number of turns at once, the value the next turn uses and where it comes from: *your choice on this page*, *the engine's environment* (for the model, `ANTHROPIC_MODEL`; for the runner and the limit, the variables above) or *the default*. A model or effort that is not chosen is passed as no option, so Claude Code decides. The page also shows whether Claude Code is signed in.
-- **Choose:** the runner (`claude -p` or the Agent SDK), the model (the aliases `opus`, `sonnet`, `haiku`, `fable`, one version of each such as `claude-sonnet-5-6` and `claude-sonnet-5-5`, plus any under `models:` in the settings file), the effort (`low`, `medium`, `high`, `xhigh`, `max`) and the limit on running turns (1 to 10). *Default* removes your choice. A choice applies from the next turn, for all repos; a running turn keeps what it started with, and lowering the limit below what is running stops nothing. Choosing the Agent SDK when it is not installed is refused and says what to install.
-- **Coding agents:** Claude Code, Codex CLI and Gemini CLI, whether each is on the engine's `PATH` and its version. Only Claude Code can be picked; the others are marked *not supported yet*.
+- **Choose:** the runner (`claude -p`, the Agent SDK or Pi), Pi's model, the model (the aliases `opus`, `sonnet`, `haiku`, `fable`, one version of each such as `claude-sonnet-5-6` and `claude-sonnet-5-5`, plus any under `models:` in the settings file), the effort (`low`, `medium`, `high`, `xhigh`, `max`) and the limit on running turns (1 to 10). *Default* removes your choice. A choice applies from the next turn, for all repos; a running turn keeps what it started with, and lowering the limit below what is running stops nothing. Choosing the Agent SDK when it is not installed is refused and says what to install.
+- **Coding agents:** Claude Code, Codex CLI and Gemini CLI, who provides each, whether each is on the engine's `PATH` and its version. Only Claude Code can be picked; the others are marked *not supported yet*.
+- **Stores and repos:** set up without the command line. The engine runs `openspec-store` (0.2.0 or newer) for each step.
+  - *Create* makes an empty private store, `~/openspec/my-store` unless you name it otherwise. *Connect* takes one you have, by folder or git URL, and registers its repo stores. Both are in use at once, without a restart, and are kept under `checkouts:` in the settings file. Checkouts of `OPENSPEC_UI_STORE_DIR` come first and stay as they are; with the variable unset, the command's own checkout stays in use too.
+  - *Backup:* each store of yours shows whether it is backed up: a remote, nothing uncommitted, nothing unpushed (it does not fetch). Create an empty private repo on GitHub, paste its URL and press Push. That commits everything uncommitted in the store, which is listed first, then pushes, never by force. If the repo is public, or `gh` cannot say, nothing is pushed until you tick the box that appears.
+  - *Register a repo:* a folder or a git URL, and the store for its specs. Preview shows what would happen; the engine refuses to register anything that was not previewed, and refuses while the agent works in that repo. Local specs and changes move into the store and the repo's `openspec/config.yaml` becomes a pointer. Nothing is committed: commit the store first, then the repo. A repo that is registered already only gets its folder recorded, in the store that holds it.
+  - *Optional extras,* never preselected: the author's `openspec-store` examples, of which only the ones you pick are listed and into which you cannot register, and the Console's source.
+  - One step runs at a time, in the background, for up to 15 minutes; a restart of the engine ends it. Git cannot ask for a password there, so it must be signed in on the engine's machine. URLs with a user name, password or token are refused.
 - **Settings file:** your choices are kept in `~/openspec/openspec-ui.settings.yaml` (change the place with `OPENSPEC_UI_SETTINGS_FILE`), outside git. You may edit it:
 
   ```yaml
-  runner: cli          # cli | sdk
+  runner: cli          # cli | sdk | pi
   model: opus
   effort: high
   max_turns: 4         # 1 to 10
   models: [claude-opus-4-1]   # more model names to offer
+  pi_model: ollama/qwen3                   # Pi's model, chosen on the page
+  pi_models: [openrouter/qwen/qwen3-coder] # more names to offer for Pi
+  pi_key_providers: [openrouter]           # providers whose API key Pi may have
   ```
 
   A file that is not valid, or holds a value the page does not offer, is shown on the page and left as it is; no turn starts until you fix it. The page and its routes accept only these values: no program paths, addresses or keys, and nothing that changes permission requests.
 
-Each finished turn records the model the agent reported, and the Chat Log shows it in the turn's header. A turn recorded before this, or for which the agent reported none, shows no model. A conversation can go on after a change of model or runner, because both runners resume Claude Code's own session.
+Each finished turn records the agent (`claude`, `pi`), its version, the model provider and model the agent reported, and the token counts; names are stored as reported, so a new one needs no migration. The Chat Log shows the model in the turn's header. A conversation can go on after a change of model, runner or agent.
+
+#### Pi as a second agent
+
+Choose **Pi** as the runner to work with other models, for example when Claude Code is at its limit. Pi 1.12 or newer must be on the engine's `PATH`, and you set it up in a terminal: `pi auth login <provider>`, or a server such as Ollama in `~/.pi/agent/models.json`. It is not a Python dependency.
+
+- **What asks.** Pi by itself asks nothing, so the Console loads its own extension into every Pi turn, and sends no prompt unless it is loaded. Reading and searching run, and so do file writes and edits inside the code folder and its store. Shell commands, writes elsewhere, writes inside `.git`, `.pi` or `.claude` or to `openspec/decisions.yaml`, and every other tool wait for you; **Accept All** and its rule for destructive calls apply as for Claude. Your Claude Code permission settings do not apply to Pi. Pi's own extensions, MCP servers and the repo's `.pi` folder are not loaded. This is a question to you, not a sandbox.
+- **Skills and instructions.** Pi reads the repo's `CLAUDE.md` or `AGENTS.md`, and your skills, including those only Claude Code has; `/openspec-explore` is sent as `/skill:openspec-explore`. Your `~/.claude/CLAUDE.md` is not passed on.
+- **Keys.** No `*_API_KEY`, token or cloud credential of the engine's environment reaches Pi, so commands Pi runs do not have them either. To allow one, name its provider under `pi_key_providers:` in the settings file. Use of such a key is billed by the provider. Sign-ins and keys you saved in Pi itself do apply.
+- **Moving between agents.** Each agent has its own session. The one taking over is sent what you and the other said, the files edited and commands run since its last turn, newest kept up to 20,000 characters, and the conversation says so. **This sends the conversation to the new model's provider**; with a local model it stays on your machine.
+- **Reading is free**, so a remote model can be sent any file your user can read.
 
 The database holds your messages, the agent's replies and the commands and file contents it asked to use. Keep it private and out of git.
 
@@ -425,7 +444,7 @@ Only repos registered with `openspec-store` can be picked. One with no code fold
 #### The chat
 
 - The agent works **in your own checkout**, not a copy (a repo cloned from a URL is different, see [Worktrees](#worktrees-for-repos-cloned-from-a-url)), with the repo's OpenSpec store, using your Claude Code settings, skills and `CLAUDE.md`. Type a message or a skill such as `/openspec-explore`. Git is your undo.
-- It runs on your Claude Code **subscription sign-in**; API key variables are not passed to it.
+- Claude Code runs on your **subscription sign-in**; API key variables are not passed to it. For Pi see [Pi as a second agent](#pi-as-a-second-agent).
 - **Buttons** send a workflow step for you: **Explore**, **Design** (`/openspec-propose`), **Apply** and **Archive**, for the change picked in the Changes view. The one that fits its phase is highlighted; none has to come before another. Hover to see what will be sent. **Save exploration** asks the agent to write the conversation's findings into a change's `explore.md`.
 - **Apply on several changes:** tick two or more in-progress changes in the Changes list and **Apply** runs them one after another, each in a new conversation. They run in list order, except that a change runs after the ticked changes it must start after. That is read from one line of its `tasks.md`, the first that begins with "Start after", with the names in backticks: "Start after `add-login` and `add-users` are done." A dependency worded differently is not seen. Just before each change starts, the engine checks those names. A prerequisite is done when it is archived or all its tasks are ticked. If one is not done, or is not a known change, the change is **skipped** with the reason shown, and the queue goes on. Changes that wait for each other are all skipped. A failed or stopped turn ends the queue. Apply on a single change does not check this line.
 - **Archive on several changes:** the Changes list also has a checkbox beside each **ready to archive** change. With two or more changes ticked, **Archive** archives the ticked ready-to-archive ones one after another, each in a new conversation, in list order except that a change runs after the ticked changes it says it must start after. Nothing else is checked for Archive, and two archives never write the main specs at once. A mixed selection is not an error: **Apply** acts only on the ticked in-progress changes and **Archive** only on the ticked ready-to-archive ones; the others are shown as **skipped** with the reason and add no turn to the log. With two or more ticked and only one matching, that one runs as a queue of one; the picked change is never used instead. A button with no matching ticked change is disabled. A failed or stopped turn ends the queue. With none or one ticked, Archive acts on the picked change as before.

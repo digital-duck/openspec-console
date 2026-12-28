@@ -15,7 +15,7 @@ import streamlit as st
 
 from openspec_ui.ui.chat_panel import question_form, show_chat
 from openspec_ui.ui.client import ApiClient, ApiError
-from openspec_ui.ui.shared import (LINK_STYLE, get_client, plain, resolve_link, selected, store_groups, store_name,  # noqa: F401
+from openspec_ui.ui.shared import (LINK_STYLE, get_client, link_to_setup, plain, resolve_link, selected, store_groups, store_name,  # noqa: F401
                                    store_params)
 
 STATE_TEXT = {
@@ -504,13 +504,16 @@ def render() -> None:
             repo, refresh = sidebar(client)
     except ApiError as e:
         st.error(e.message, title="Cannot list repos")
+        if e.status:  # the engine answered: a store may be missing
+            link_to_setup()
         return
     if not repo:
         linked = st.query_params.get("repo")
         if linked:
             st.info(f"`{linked}` is not a registered repo. Register it with `{store_name(client)} register <folder>`, or pick another.")
         else:
-            st.info(f"No repo is registered. Run `{store_name(client)} register <folder>`.")
+            st.info(f"No repo is registered. Run `{store_name(client)} register <folder>`, or use the Settings page.")
+        link_to_setup()
         return
     change = content(client, repo, refresh)
     if "repo" in st.query_params:

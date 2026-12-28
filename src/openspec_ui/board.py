@@ -140,7 +140,7 @@ class Board:
                 except (OSError, ValueError, KeyError, TypeError, AttributeError) as e:  # a file anyone can edit
                     problems.setdefault(repo, f"its roadmap cannot be read: {e}")
             several = len({s["checkout"] for s in stores}) > 1
-            return {"stores": {s["id"]: s["checkout_name"] for s in stores} if several else {},
+            return {"repos": len(stores), "stores": {s["id"]: s["checkout_name"] for s in stores} if several else {},
                     "stages": [{"id": key, "label": label} for key, label in STAGES.items()],
                     "changes": self._with_chains(cards, {s["id"]: Path(s["store"]) for s in stores}),
                     "problems": [{"repo": repo, "reason": reason} for repo, reason in sorted(problems.items())]}

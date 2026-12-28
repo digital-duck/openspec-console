@@ -88,3 +88,9 @@ def store_params(repo: str) -> dict[str, str]:
     """The `store` part of a link to a repo: only when several stores are offered, so one store keeps today's addresses."""
     name = st.session_state.get("store_of", {}).get(repo)
     return {"store": name} if name else {}
+
+
+def link_to_setup() -> None:
+    """For a page that has no repo to show."""
+    st.page_link("settings_page.py", label="Set up a store and register repos in **Settings**", icon=":material/settings:",
+                 query_params={"section": "store"})

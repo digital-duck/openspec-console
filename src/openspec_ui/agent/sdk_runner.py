@@ -23,6 +23,7 @@ def load_sdk():
 
 class SdkRunner:
     name = "sdk"
+    agent = "claude"
 
     def __init__(self, binary: str = "claude") -> None:
         self.binary = binary
@@ -51,13 +52,15 @@ class SdkRunner:
         sdk = self._sdk
         for name in API_KEY_VARS:  # the SDK passes the engine's own environment on, so they are removed from it
             os.environ.pop(name, None)
-        session, done, model = request.session_id, False, None
+        session, done, model, version = request.session_id, False, None, None
         try:
             async with sdk.ClaudeSDKClient(options=self._options(request, ask)) as client:
                 self._client = client
                 if not self._stopped:
                     await client.query(request.prompt)
                     async for message in client.receive_response():
+                        data = getattr(message, "data", None)  # a system message carries the version
+                        version = (data.get("claude_code_version") if isinstance(data, dict) else None) or version
                         if isinstance(message, sdk.AssistantMessage):
                             model = reported_model(getattr(message, "model", None)) or model
                             for block in message.content:
@@ -74,7 +77,7 @@ class SdkRunner:
                                 reason = message.result or "; ".join(getattr(message, "errors", None) or []) or message.subtype
                                 yield error_event(str(reason))
                             status = "stopped" if self._stopped else "error" if failed else "done"
-                            yield finished(status, session, message.usage, message.duration_ms, model)
+                            yield finished(status, session, message.usage, message.duration_ms, model, agent_version=version)
         except Exception as e:  # the SDK raises its own errors for a missing CLI or a dead process
             if not self._stopped:
                 yield error_event(f"{type(e).__name__}: {e}")

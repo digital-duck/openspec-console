@@ -130,7 +130,9 @@ class ChatSession(SQLModel, table=True):
     workspace_id: str = Field(index=True)
     repo: str = Field(index=True)
     change_name: Optional[str] = None  # the change it belongs to; None: the repo's own conversation
-    agent_session_id: Optional[str] = None
+    agent_session_id: Optional[str] = None  # Claude Code's; kept for older releases, `agent_sessions` is what is read
+    # per agent: {"id": its session, "seq": the last event of this conversation it has seen}
+    agent_sessions: Optional[dict] = Field(default_factory=dict, sa_column=Column(JSON, nullable=True))
     closed: bool = False
     created_at: datetime = _ts()
     updated_at: datetime = _ts()
@@ -162,7 +164,12 @@ class ChatTurn(SQLModel, table=True):
     repo: str = Field(index=True)
     change_name: Optional[str] = None
     phase: str
-    runner: str
+    runner: str  # how the agent was run
+    # as reported, with no list to be in, so a new agent, provider or model needs no migration
+    agent: Optional[str] = None
+    agent_version: Optional[str] = None
+    provider: Optional[str] = None
+    model: Optional[str] = None
     status: str
     duration_ms: int
     input_tokens: Optional[int] = None

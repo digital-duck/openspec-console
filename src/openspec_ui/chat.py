@@ -19,7 +19,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Callable, Optional
 
-from . import actions, decisions, worktrees
+from . import actions, decisions, handover, worktrees
 from .app_settings import AppSettings, Effective, SettingsError
 from .agent.base import QUESTION_TOOL, ChatRunner, Reply, RunnerUnavailable, TurnRequest, agent_env
 from .config import Settings
@@ -48,7 +48,15 @@ class ChatBusy(ChatError):
     pass
 
 
-def make_runner(settings: Settings, runner: Optional[str] = None) -> ChatRunner:
+AGENT_NAMES = {"claude": "Claude Code", "pi": "Pi"}
+
+
+def _agent(runner: ChatRunner) -> str:
+    """The coding agent a runner runs; `claude -p` and the Agent SDK are both `claude`, and share its sessions."""
+    return getattr(runner, "agent", runner.name)
+
+
+def make_runner(settings: Settings, runner: Optional[str] = None, key_providers: tuple[str, ...] = ()) -> ChatRunner:
     """The runner for a turn: the one given (from the Settings page), else the engine's configured one."""
     runner = runner or settings.runner
     if runner == "cli":
@@ -59,7 +67,12 @@ def make_runner(settings: Settings, runner: Optional[str] = None) -> ChatRunner:
         from .agent.sdk_runner import SdkRunner
 
         return SdkRunner()
-    raise RunnerUnavailable(f"the runner is {runner!r}; set OPENSPEC_UI_RUNNER or choose it on the Settings page as 'cli' or 'sdk'.")
+    if runner == "pi":
+        from .agent.pi_runner import PiRunner
+
+        return PiRunner(key_providers=key_providers)
+    raise RunnerUnavailable(f"the runner is {runner!r}; set OPENSPEC_UI_RUNNER or choose it on the Settings page as 'cli', "
+                            "'sdk' or 'pi'.")
 
 
 def sign_in_problem(binary: str = "claude") -> Optional[str]:
@@ -162,12 +175,24 @@ class ChatService:
         self.repo, self.settings, self.roadmaps = repository, settings, roadmaps
         self._factory = runner_factory  # tests and the demo; otherwise the runner the settings name, made for each turn
         self.app_settings = AppSettings(settings)
+        roadmaps.added = self._added_checkouts
         self._sign_in = sign_in
         self._repos: dict[str | tuple[str, str], _Live] = {}  # by repo, or (repo, change)
         self._queues: dict[str, _Queue] = {}
         self._split: dict[str, bool] = {}  # whether a repo's changes have their own worktrees, as last looked up
         self._known: dict[str, dict[str, Any]] = {}  # the store entry that was
         self._touched: dict[str, dict[str, set[str]]] = {}  # per repo and change: the files its worktree changed
+
+    def _added_checkouts(self) -> list[Path]:
+        try:
+            return [Path(c["path"]) for c in self.app_settings.checkouts()]
+        except SettingsError:  # the Settings page shows what is wrong with the file; repos of the environment stay listed
+            return []
+
+    def working_in(self, repo: Optional[str], folder: Optional[Path]) -> bool:
+        """Whether a turn is running for this repo, or in this code folder."""
+        return any(live.running and (live.repo == repo or (folder is not None and live.folder == folder.resolve()))
+                   for live in list(self._repos.values()))  # a copy: asked from other threads
 
     # --- which conversation, which folder
 
@@ -247,6 +272,35 @@ class ChatService:
 
     def _phase(self, repo: str, live: _Live, store: dict[str, Any], change: Optional[str]) -> str:
         return phase(Path(store["store"]), change, bool(change) and applied(change, self._messages(repo, live)))
+
+    def _runner(self, name: Optional[str]) -> ChatRunner:
+        if self._factory:
+            return self._factory()
+        keys = tuple(self.app_settings.pi_key_providers()) if (name or self.settings.runner) == "pi" else ()
+        return make_runner(self.settings, name, keys)
+
+    def readiness(self, runner: ChatRunner, model: Optional[str]) -> Optional[str]:
+        """Why this agent cannot run a turn, or None. A runner that knows nothing of it is Claude Code's."""
+        check = getattr(runner, "problem", None)
+        return check(model) if check else self._sign_in()
+
+    def agent_problem(self) -> Optional[str]:
+        """The same for the agent the settings name now."""
+        try:
+            config = self.app_settings.current()
+            if config.runner == "pi":
+                return self.readiness(self._runner("pi"), config.model)
+        except (SettingsError, RunnerUnavailable) as e:
+            return str(e)
+        return self._sign_in()
+
+    def _missed(self, live: _Live, agent: str) -> tuple[Optional[str], int, int]:
+        """The turns other agents had since this one's last, as `handover.record` returns them."""
+        sessions = live.session.agent_sessions or {}
+        mine = (sessions.get(agent) or {}).get("seq", -1)
+        if not any(seen.get("seq", -1) > mine for name, seen in sessions.items() if name != agent):
+            return None, 0, 0
+        return handover.record((e.kind, e.payload) for e in self._events(live, mine))
 
     def _config(self) -> Effective:
         """The settings for a turn about to start; read again each time, so a choice applies from the next turn."""
@@ -368,8 +422,8 @@ class ChatService:
         live.running, live.folder, live.archiving, live.stop_asked = True, folder, archiving, False  # taken before anything is awaited
         live.asking = (root, change, "")  # not the last turn's change while this one starts; the phase follows below
         try:
-            runner = self._factory() if self._factory else make_runner(self.settings, config.runner)
-            problem = await asyncio.to_thread(self._sign_in)
+            runner = self._runner(config.runner)
+            problem = await asyncio.to_thread(self.readiness, runner, config.model)
             if problem:
                 raise ChatError(problem)
             if live.session is None:
@@ -384,12 +438,22 @@ class ChatService:
             current = self._phase(repo, live, store, change)
             if change and message.split()[0] == "/openspec-apply-change":
                 current = self._phase_after_apply(repo, live, store, change, message)
+            agent = _agent(runner)
+            missed, entries, left = self._missed(live, agent)
             self._record(repo, live, "user", {"text": message, "change": change, "phase": current})
+            if missed:
+                to = f"{AGENT_NAMES.get(agent, agent)}{f' ({config.model})' if config.model else ''}"
+                older = f", {left} older ones left out" if left else ""
+                self._record(repo, live, "warning", {"reason": f"{to} was sent what was said and done since its last turn: "
+                                                               f"{entries} entries{older}."})
             code = Path(store["path"]).resolve()
             selected = f"the selected change is `{change}`" if change else "no change is selected"
             place = f"; you are in its worktree, branch `{worktrees.branch(slot)}`" if slot else ""
-            request = TurnRequest(cwd=folder, prompt=f"{message}\n\n[Console: {selected}; phase {current}{place}]",
-                                  session_id=live.session.agent_session_id, model=config.model, effort=config.effort,
+            note = f"[Console: {selected}; phase {current}{place}]"
+            # a command must stay first to be read as one
+            parts = [message, missed, note] if message.startswith("/") else [missed, message, note]
+            request = TurnRequest(cwd=folder, prompt="\n\n".join(p for p in parts if p),
+                                  session_id=((live.session.agent_sessions or {}).get(agent) or {}).get("id"), model=config.model, effort=config.effort,
                                   add_dirs=() if root.is_relative_to(folder) else (root,))
             live.runner, live.asking = runner, (root, change, current)
             live.task = asyncio.create_task(self._drive(repo, live, runner, request, change, current, code))
@@ -521,8 +585,9 @@ class ChatService:
             if missing and live.stop_asked:
                 result = {**result, "status": "stopped"}
             elif missing:
-                self._record(repo, live, "warning", {"reason": SESSION_MISSING})
-                runner = live.runner = self._factory() if self._factory else make_runner(self.settings, runner.name)
+                reason = SESSION_MISSING.replace("Claude Code", AGENT_NAMES.get(_agent(runner), "Claude Code"))
+                self._record(repo, live, "warning", {"reason": reason})
+                runner = live.runner = self._runner(None if self._factory else runner.name)
                 result, _ = await self._attempt(repo, live, runner, replace(request, session_id=None))
         except WorktreeError as e:  # the agent must not work anywhere else instead
             self._record(repo, live, EventKind.ERROR.value, {"reason": f"The folder for this change could not be made, so nothing was started: {e}"})
@@ -576,15 +641,24 @@ class ChatService:
         usage = result.get("usage") or {}
         duration = result.get("duration_ms")
         duration = elapsed_ms if duration is None else duration
-        if result.get("session_id"):
-            live.session.agent_session_id = result["session_id"]
+        agent, model = _agent(runner), result.get("model")
+        provider = result.get("provider") or ("anthropic" if agent == "claude" else None)
+        shown = f"{provider}/{model}" if model and agent == "pi" and provider else model
         self._record(repo, live, EventKind.FINISHED.value, {"status": status, "duration_ms": duration, "usage": result.get("usage"),
-                                                            **({"model": result["model"]} if result.get("model") else {})})
+                                                            **({"model": shown} if shown else {})})
+        if result.get("session_id"):  # without one the agent never took the message
+            sessions = live.session.agent_sessions or {}
+            # after a failed turn the agent may not have taken in what it was sent, so it counts as not seen
+            seen = (sessions.get(agent) or {}).get("seq", -1) if status == "error" else live.seq
+            live.session.agent_sessions = {**sessions, agent: {"id": result["session_id"], "seq": seen}}
+            if agent != "pi":
+                live.session.agent_session_id = result["session_id"]
         try:
             self.repo.save_chat(live.session)
             self.repo.add_chat_turn(ChatTurn(
                 session_id=live.session.id, user_id=self.settings.user_id, workspace_id=self.settings.workspace_id, repo=repo,
                 change_name=change, phase=sent_phase, runner=runner.name, status=status, duration_ms=duration,
+                agent=agent, agent_version=result.get("agent_version"), provider=provider, model=model,
                 input_tokens=usage.get("input"), output_tokens=usage.get("output"),
                 cache_read_tokens=usage.get("cache_read"), cache_write_tokens=usage.get("cache_write")))
         except Exception:

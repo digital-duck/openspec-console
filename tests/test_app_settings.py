@@ -30,7 +30,8 @@ def write(cfg, text):
 def test_no_file_means_defaults(cfg):
     c = cfg()
     assert c.values() == {"runner": {"value": "cli", "source": "default"}, "model": {"value": None, "source": "default"},
-                          "effort": {"value": None, "source": "default"}, "max_turns": {"value": 3, "source": "default"}}
+                          "effort": {"value": None, "source": "default"}, "max_turns": {"value": 3, "source": "default"},
+                          "pi_model": {"value": None, "source": "default"}}
     assert c.current().model is None and c.current().max_turns == 3 and not c.path.exists()
 
 
@@ -138,8 +139,8 @@ def test_get_settings_shows_values_sources_choices_agents_and_sign_in(make, monk
     assert got["values"]["model"] == {"value": "old-model", "source": "environment"} and got["error"] is None
     assert got["choices"]["effort"] == ["low", "medium", "high", "xhigh", "max"] and got["choices"]["max_turns"] == {"min": 1, "max": 10}
     assert got["file"] == str(w.settings.settings_file) and got["sign_in"] == {"ok": True, "problem": None}
-    assert [a["id"] for a in got["agents"]] == ["claude", "codex", "gemini"]
-    assert [a["supported"] for a in got["agents"]] == [True, False, False]
+    assert [a["id"] for a in got["agents"]] == ["claude", "codex", "gemini", "pi"]
+    assert [a["supported"] for a in got["agents"]] == [True, False, False, True]
 
 
 def test_put_settings_saves_and_returns_the_new_state(make):
@@ -271,3 +272,65 @@ def test_the_turn_limit_is_a_setting_read_for_each_turn(tmp_path):
         await chat.shutdown()
 
     asyncio.run(go())
+
+
+# --- checkouts added on the Settings page
+
+def test_checkouts_are_kept_beside_the_choices_and_not_twice(cfg, tmp_path):
+    c = cfg()
+    assert c.checkouts() == []
+    c.update({"effort": "high"})
+    c.add_checkout(tmp_path / "a")
+    c.add_checkout(tmp_path / "b", example=True)
+    c.add_checkout(tmp_path / "x" / ".." / "a")
+    c.update({"effort": "low"})
+    assert c.checkouts() == [{"path": str(tmp_path / "a"), "example": False}, {"path": str(tmp_path / "b"), "example": True}]
+    assert c.chosen() == {"effort": "low"}
+
+
+@pytest.mark.parametrize("text", ["checkouts: x\n", "checkouts: [x]\n", "checkouts: [{path: ''}]\n", "checkouts: [{path: /a, example: 1}]\n"])
+def test_unusable_checkouts_are_said_and_left_alone(cfg, tmp_path, text):
+    c = cfg()
+    write(c, text)
+    for call in (c.checkouts, lambda: c.add_checkout(tmp_path)):
+        with pytest.raises(SettingsError):
+            call()
+    assert c.path.read_text() == text
+
+
+def test_checkouts_cannot_be_set_like_a_choice(cfg):
+    with pytest.raises(SettingsError):
+        cfg().update({"checkouts": []})
+
+
+def test_pi_and_its_model_are_chosen_beside_claudes(make, tmp_path, monkeypatch):
+    import pi_fake
+    from openspec_ui.agent import pi_env
+
+    pi_env._LISTED.clear()
+    pi_fake.write_script(tmp_path, [], models=["ollama/qwen3"])
+    monkeypatch.setattr("openspec_ui.app_settings.PI_BINARY", pi_fake.pi_command(tmp_path))
+    w = make()
+    assert w.http.put("/settings", json={"model": "sonnet", "effort": "high"}).status_code == 200
+    got = w.http.put("/settings", json={"runner": "pi", "pi_model": "ollama/qwen3"}).json()
+    assert got["choices"]["pi_model"] == ["ollama/qwen3"] and got["values"]["pi_model"]["value"] == "ollama/qwen3"
+    now = w.chat.app_settings.current()
+    assert (now.runner, now.model, now.effort) == ("pi", "ollama/qwen3", "high")
+    assert w.http.put("/settings", json={"pi_model": "openai/x"}).status_code >= 400
+    w.http.put("/settings", json={"runner": None})
+    assert w.chat.app_settings.current().model == "sonnet" and w.chat.app_settings.chosen()["pi_model"] == "ollama/qwen3"
+
+
+def test_pi_models_and_key_providers_come_from_the_file(cfg):
+    c = cfg()
+    write(c, "pi_models: [openrouter/qwen/qwen3-coder]\npi_key_providers: [openrouter]\n")
+    assert c.pi_models() == ["openrouter/qwen/qwen3-coder"] and c.pi_key_providers() == ["openrouter"]
+    write(c, "pi_key_providers: ['../x']\n")
+    with pytest.raises(SettingsError):
+        c.pi_key_providers()
+
+
+def test_pi_missing_is_said_and_not_chosen(make):
+    w = make()
+    r = w.http.put("/settings", json={"runner": "pi"})
+    assert r.status_code >= 400 and "not installed" in r.json()["detail"]

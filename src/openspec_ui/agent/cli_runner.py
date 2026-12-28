@@ -37,6 +37,7 @@ def events_of(obj: dict[str, Any]) -> list[AgentEvent]:
 
 class CliRunner:
     name = "cli"
+    agent = "claude"
 
     def __init__(self, binary: str = "claude", kill_grace: float = 3.0) -> None:
         self.binary, self.kill_grace = binary, kill_grace
@@ -87,7 +88,7 @@ class CliRunner:
                 waiting.discard(asyncio.current_task())
 
         server = proc = stderr = None
-        session, done, model = request.session_id, False, None
+        session, done, model, version = request.session_id, False, None, None
         try:
             server = await asyncio.start_unix_server(serve, path=path, limit=_LINE_LIMIT)
             try:
@@ -119,6 +120,7 @@ class CliRunner:
                     yield AgentEvent(EventKind.ERROR, {"reason": "unparseable output", "raw": line[:2000]})
                     continue
                 session = obj.get("session_id") or session
+                version = obj.get("claude_code_version") or version
                 if kind != "result":
                     model = reported_model(obj.get("model") or (obj.get("message") or {}).get("model")) or model
                     for ev in events_of(obj):
@@ -132,7 +134,7 @@ class CliRunner:
                     reason = obj.get("result") or "; ".join(obj.get("errors") or []) or obj.get("subtype")
                     yield error_event(str(reason))
                 status = "stopped" if self._stopped else "error" if failed else "done"
-                yield finished(status, session, obj.get("usage"), obj.get("duration_ms"), model)
+                yield finished(status, session, obj.get("usage"), obj.get("duration_ms"), model, agent_version=version)
             code = await proc.wait()
             if not done:
                 if not self._stopped:

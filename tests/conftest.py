@@ -19,3 +19,9 @@ def repo(tmp_path):
     engine = make_engine(Settings(database_url=f"sqlite:///{tmp_path / 'test.db'}"))
     SQLModel.metadata.create_all(engine)
     return SqlRepository(engine)
+
+
+@pytest.fixture(autouse=True)
+def no_real_pi(monkeypatch):
+    """Whether Pi is installed here must not change a test; those about Pi put a stand-in in its place."""
+    monkeypatch.setattr("openspec_ui.app_settings.PI_BINARY", "pi-not-installed")

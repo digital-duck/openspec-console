@@ -3,6 +3,8 @@
 Precedence for each setting: chosen in the app (the file), then the engine's environment, then the default. Everything is
 read again for each turn, so a choice applies from the next turn and a running turn keeps what it started with. Only values from
 the lists and ranges below are accepted; nothing here can name a program, an address or a key, or touch permissions.
+
+The file also keeps the store checkouts added on the page (`checkouts:`). Only `setup.py` adds one; `update` cannot.
 """
 
 from __future__ import annotations
@@ -19,20 +21,25 @@ from typing import Any, Mapping, Optional
 
 import yaml
 
+from .agent.pi_env import list_models
 from .config import Settings
 
-RUNNERS = {"cli": "claude -p", "sdk": "Claude Agent SDK"}
+RUNNERS = {"cli": "claude -p", "sdk": "Claude Agent SDK", "pi": "Pi"}
 MODEL_ALIASES = ("opus", "sonnet", "haiku", "fable")  # the newest of each family, whatever that is when Claude Code runs
 MODEL_VERSIONS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "claude-haiku-5-5", "claude-fable-5-2")  # one version each
 BUILT_IN_MODELS = (*MODEL_ALIASES, *MODEL_VERSIONS)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 TURNS_MIN, TURNS_MAX = 1, 10
-KEYS = ("runner", "model", "effort", "max_turns")
+KEYS = ("runner", "model", "effort", "max_turns", "pi_model")
 _MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]/-]{0,99}")
+_PROVIDER_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,49}")
+PI_BINARY = "pi"
+PI_MISSING = "Pi is not installed where the engine runs (`pi` is not on its PATH)."
 SDK_MISSING = "The Agent SDK is not installed. Run `pip install 'openspec-console[sdk]'` where the engine runs."
 
-# Known coding agents: command, name, and whether the Console can run it with permission requests reaching the user.
-AGENTS = (("claude", "Claude Code", True), ("codex", "Codex CLI", False), ("gemini", "Gemini CLI", False))
+# Known coding agents: command, name, who makes it, and whether the Console can run it with permission requests reaching the user.
+AGENTS = (("claude", "Claude Code", "Anthropic", True), ("codex", "Codex CLI", "OpenAI", False), ("gemini", "Gemini CLI", "Google", False),
+          ("pi", "Pi", "Earendil Works", True))
 
 
 class SettingsError(RuntimeError):
@@ -92,6 +99,24 @@ class AppSettings:
             raise SettingsError(f"`models` in {self.path} must be a list of model names.")
         return [*BUILT_IN_MODELS, *(m for m in dict.fromkeys(extra) if m not in BUILT_IN_MODELS)]
 
+    def _listed(self, key: str, pattern: re.Pattern, what: str, data: Optional[dict[str, Any]] = None) -> list[str]:
+        data = self._read_file() if data is None else data
+        found = data.get(key) or []
+        if not isinstance(found, list) or not all(isinstance(v, str) and pattern.fullmatch(v) for v in found):
+            raise SettingsError(f"`{key}` in {self.path} must be a list of {what}.")
+        return list(dict.fromkeys(found))
+
+    def pi_key_providers(self) -> list[str]:
+        """The providers whose API key the user lets Pi have; only the file names them."""
+        return self._listed("pi_key_providers", _PROVIDER_NAME, "provider names")
+
+    def pi_models(self) -> list[str]:
+        """What Pi can use with the keys and sign-ins its turns get, then what the file adds under `pi_models:`."""
+        data = self._read_file()
+        extra = self._listed("pi_models", _MODEL_NAME, "model names", data)
+        found = list_models(PI_BINARY, self.pi_key_providers())
+        return [*found, *(m for m in extra if m not in found)]
+
     def _check(self, key: str, value: Any, models: list[str]) -> None:
         """Raise unless `value` is one the engine offers for `key`."""
         if key == "runner":
@@ -99,9 +124,14 @@ class AppSettings:
                 raise SettingsError(f"runner must be one of {', '.join(RUNNERS)}.")
             if value == "sdk" and not sdk_installed():
                 raise SettingsError(SDK_MISSING)
+            if value == "pi" and not shutil.which(PI_BINARY):
+                raise SettingsError(PI_MISSING)
         elif key == "model":
             if value not in models:
                 raise SettingsError(f"model {value!r} is not offered; add it under `models:` in {self.path}.")
+        elif key == "pi_model":  # that it is offered is checked when it is chosen: losing a key must not block every turn
+            if not isinstance(value, str) or not _MODEL_NAME.fullmatch(value):
+                raise SettingsError(f"pi_model {value!r} is not a model name.")
         elif key == "effort":
             if value not in EFFORTS:
                 raise SettingsError(f"effort must be one of {', '.join(EFFORTS)}.")
@@ -140,6 +170,7 @@ class AppSettings:
         return {
             "runner": pick("runner", "OPENSPEC_UI_RUNNER", s.runner, "cli"),
             "model": pick("model", "ANTHROPIC_MODEL", env.get("ANTHROPIC_MODEL"), None),
+            "pi_model": pick("pi_model", None, None, None),
             "effort": pick("effort", None, None, None),
             "max_turns": pick("max_turns", "OPENSPEC_UI_MAX_TURNS", s.max_turns, 3),
         }
@@ -148,7 +179,8 @@ class AppSettings:
         """What the next turn uses. Raises SettingsError when the file cannot be used."""
         chosen = self.chosen()
         values = self.values()
-        return Effective(runner=values["runner"]["value"], model=chosen.get("model"), effort=chosen.get("effort"),
+        runner = values["runner"]["value"]
+        return Effective(runner=runner, model=chosen.get("pi_model" if runner == "pi" else "model"), effort=chosen.get("effort"),
                          max_turns=values["max_turns"]["value"])
 
     def update(self, changes: Mapping[str, Any]) -> None:
@@ -163,7 +195,12 @@ class AppSettings:
                 data.pop(key, None)
             else:
                 self._check(key, value, models)
+                if key == "pi_model" and value not in self.pi_models():
+                    raise SettingsError(f"Pi does not offer {value!r}; add it under `pi_models:` in {self.path}.")
                 data[key] = value
+        self._write(data)
+
+    def _write(self, data: dict[str, Any]) -> None:
         self.path.parent.mkdir(parents=True, exist_ok=True)
         fd, tmp = tempfile.mkstemp(dir=self.path.parent, prefix=".settings-", suffix=".tmp")
         try:
@@ -174,15 +211,42 @@ class AppSettings:
             Path(tmp).unlink(missing_ok=True)
             raise
 
+    # --- the store checkouts added on the page
+
+    def checkouts(self) -> list[dict[str, Any]]:
+        """[{path, example}] in the order added. An example is somebody else's checkout, never a place to register repos."""
+        listed = self._read_file().get("checkouts")
+        if listed is None:
+            return []
+        if not isinstance(listed, list) or not all(isinstance(c, dict) and isinstance(c.get("path"), str) and c["path"].strip()
+                                                   and isinstance(c.get("example", False), bool) for c in listed):
+            raise SettingsError(f"`checkouts` in {self.path} must be a list of entries with a `path`.")
+        return [{"path": str(Path(c["path"]).expanduser()), "example": c.get("example", False)} for c in listed]
+
+    def add_checkout(self, path: Path, example: bool = False) -> None:
+        """Keep a checkout; one that is there already is left as it is."""
+        if any(Path(c["path"]).resolve() == path.resolve() for c in self.checkouts()):
+            return
+        data = self._read_file()
+        data["checkouts"] = [*(data.get("checkouts") or []), {"path": str(path), "example": example}]
+        self._write(data)
+
     def choices(self) -> dict[str, Any]:
         try:
             models = self.models()
         except SettingsError:
             models = list(BUILT_IN_MODELS)
+        pi = bool(shutil.which(PI_BINARY))
+        try:
+            pi_models = self.pi_models() if pi else []
+        except SettingsError:
+            pi_models = []
         return {
+            "pi_model": pi_models,
             "runner": [{"id": "cli", "label": RUNNERS["cli"], "available": True, "note": None},
                        {"id": "sdk", "label": RUNNERS["sdk"], "available": sdk_installed(),
-                        "note": None if sdk_installed() else SDK_MISSING}],
+                        "note": None if sdk_installed() else SDK_MISSING},
+                       {"id": "pi", "label": RUNNERS["pi"], "available": pi, "note": None if pi else PI_MISSING}],
             "model": models, "effort": list(EFFORTS), "max_turns": {"min": TURNS_MIN, "max": TURNS_MAX},
         }
 
@@ -190,7 +254,7 @@ class AppSettings:
 def agents(timeout: float = 5.0) -> list[dict[str, Any]]:
     """Which known coding agents are on the engine's PATH, with their versions."""
     found = []
-    for command, name, supported in AGENTS:
+    for command, name, provider, supported in AGENTS:
         path = shutil.which(command)
         version = None
         if path:
@@ -199,5 +263,5 @@ def agents(timeout: float = 5.0) -> list[dict[str, Any]]:
                 version = (done.stdout or done.stderr).strip().splitlines()[0][:80] if (done.stdout or done.stderr).strip() else None
             except (OSError, subprocess.SubprocessError):
                 pass
-        found.append({"id": command, "name": name, "installed": bool(path), "version": version, "supported": supported})
+        found.append({"id": command, "name": name, "provider": provider, "installed": bool(path), "version": version, "supported": supported})
     return found

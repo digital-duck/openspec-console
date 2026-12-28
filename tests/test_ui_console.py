@@ -44,7 +44,7 @@ def page(client, repo="demo") -> AppTest:
 
 
 def all_text(at) -> str:
-    kinds = ("markdown", "caption", "error", "success", "info", "warning", "subheader", "header")
+    kinds = ("markdown", "text", "caption", "error", "success", "info", "warning", "subheader", "header")
     return " | ".join(str(getattr(e, "value", "")) for kind in kinds for e in getattr(at, kind))
 
 
@@ -116,7 +116,7 @@ def test_a_picked_repo_that_is_no_longer_registered_is_dropped(client, base):
 def test_refresh_shows_the_roadmap_and_its_update_time(client, base):
     at = refresh(page(client))
     assert target(base).exists() and str(target(base)) in all_text(at)
-    assert any(c.value.startswith("Updated ") for c in at.main.caption)
+    assert any(c.value.startswith("Updated ") for c in at.main.text)
 
 
 def test_a_failure_is_shown_and_the_previous_roadmap_stays(client, base):

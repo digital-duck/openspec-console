@@ -1,4 +1,4 @@
-# On your computer, in ~/.config/systemd/user/. `openspec-backups` is a host in ~/.ssh/config (docs/DEV/hosted-server.md).
+# On your computer, in ~/.config/systemd/user/. `openspec-backups` is a host in ~/.ssh/config.
 [Unit]
 Description=Download the OpenSpec Console backups from the server
 

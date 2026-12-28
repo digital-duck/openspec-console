@@ -61,6 +61,32 @@ class ApiClient:
         """Set the given settings; None puts one back to its default."""
         return self._call("PUT", "/settings", json=changes)
 
+    # setting up stores and repos
+    def setup(self) -> dict:
+        return self._call("GET", "/setup")
+
+    def setup_backups(self) -> list[dict]:
+        return self._call("GET", "/setup/backups", timeout=60.0)["backups"]
+
+    def setup_store(self, name: Optional[str] = None, source: Optional[str] = None) -> dict:
+        """Create a store by name, or connect one by folder or git URL."""
+        return self._call("POST", "/setup/store", json={"name": name, "source": source})
+
+    def setup_backup(self, store: str, remote: Optional[str] = None, allow_public: bool = False) -> dict:
+        return self._call("POST", "/setup/backup", json={"store": store, "remote": remote, "allow_public": allow_public})
+
+    def setup_preview(self, source: str, store: str, repo_id: Optional[str] = None) -> dict:
+        return self._call("POST", "/setup/preview", json={"source": source, "store": store, "id": repo_id}, timeout=60.0)
+
+    def setup_register(self, source: str, store: str, repo_id: Optional[str] = None) -> dict:
+        return self._call("POST", "/setup/register", json={"source": source, "store": store, "id": repo_id}, timeout=60.0)
+
+    def setup_examples(self, pick: Optional[list[str]] = None) -> dict:
+        return self._call("POST", "/setup/examples", json={"pick": pick})
+
+    def setup_source(self) -> dict:
+        return self._call("POST", "/setup/source")
+
     # the Console's chat
     def chat(self, repo: str, change: Optional[str] = None, after: int = -1) -> dict:
         """The chat view; `events` are those after the given number."""

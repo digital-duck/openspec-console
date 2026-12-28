@@ -250,7 +250,8 @@ def test_missing_command_names_both_settings_for_the_command(tmp_path):
 
 
 def test_api_reports_the_tool_and_checkout(client, base):
-    assert client.get("/roadmap/tool").json() == {"command": stub.graph_store(base), "name": "graph-store", "store_dirs": [], "version": None}
+    assert client.get("/roadmap/tool").json() == {"command": stub.graph_store(base), "name": "graph-store", "store_dirs": [], "added_dirs": [],
+                                                         "version": None}
     store = client.get("/settings").json()["store"]
     assert store["name"] == "graph-store" and store["version"] == "graph-store-stub 9.9" and store["store_dirs"] == []
 
@@ -394,3 +395,39 @@ def test_the_package_declares_openspec_store_as_a_dependency():
     text = (Path(__file__).parent.parent / "pyproject.toml").read_text()
     deps = re.search(r"dependencies = \[(.*?)\n\]", text, re.S).group(1)
     assert '"openspec-store' in deps
+
+
+# --- checkouts added on the Settings page
+
+def test_added_checkouts_are_read_after_the_configured_ones(tmp_path, monkeypatch):
+    from openspec_ui.roadmap import RoadmapError, RoadmapTool
+    a, b = tmp_path / "a", tmp_path / "b"
+    a.mkdir(), b.mkdir()
+    asked, own = [], True
+
+    def answer(self, folder):
+        asked.append(folder)
+        if folder is None and not own:
+            raise RoadmapError("no checkout")
+        return [{"id": "x", "store": str(b / "x"), "path": "/code/x" if folder == b else None, "missing": False, "url": None}]
+
+    monkeypatch.setattr(RoadmapTool, "_locations", answer)
+    tool = RoadmapTool("openspec-store", store_dir=a)
+    tool.stores()
+    tool.added = lambda: [b, a]  # added while running; the second is configured already
+    tool.forget()
+    asked.clear()
+    assert tool.stores()[0]["path"] == "/code/x" and asked == [a, b]
+
+    unset = RoadmapTool("openspec-store")
+    unset.added = lambda: [b]
+    asked.clear()
+    assert unset.stores()[0]["path"] == "/code/x" and set(asked) == {None, b}  # the command's own stays in use
+    own = False
+    assert unset.stores(fresh=True)[0]["id"] == "x"  # a new user has none
+    unset.added = list
+    with pytest.raises(RoadmapError, match="no checkout"):
+        unset.stores(fresh=True)
+    unset.added = lambda: [tmp_path / "gone"]
+    with pytest.raises(RoadmapError, match="settings file.*gone"):
+        unset.stores(fresh=True)

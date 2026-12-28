@@ -176,7 +176,7 @@ def test_the_runner_setting(tmp_path, monkeypatch):
     assert make_runner(Settings()).name == "cli"
     with pytest.raises(RunnerUnavailable, match=r"pip install 'openspec-console\[sdk\]'.*OPENSPEC_UI_RUNNER=cli"):
         make_runner(Settings(runner="sdk"))
-    with pytest.raises(RunnerUnavailable, match="'cli' or 'sdk'"):
+    with pytest.raises(RunnerUnavailable, match="'cli', 'sdk' or 'pi'"):
         make_runner(Settings(runner="other"))
 
 
