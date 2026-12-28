@@ -10,7 +10,11 @@ Status: for one user, on your own computer or on your own server reached through
 - **Does not:** require approval of a proposal or design; no workflow step blocks another.
 - **Security, hand-off and review:** a change may hold `security.md`, its risks scored before the tasks are written, `verify.md`, what the agent asks you to check, which you **Sign off**, and `review.md`, a review before release. None is required, and each has its own tab when present. They come with the `spec-driven-verify` schema; see [Security, verify and review](docs/DEV/console-design.md#security-verify-and-review).
 
-![OpenSpec Console: repo controls, workflow buttons and the chat with Claude Code on the left, a change's task list on the right](https://raw.githubusercontent.com/digital-duck/openspec-console/main/docs/images/OpenSpec-UI-2026-12-22.png)
+![OpenSpec Console: repo controls, workflow buttons and the chat with Claude Code on the left, a change's task list on the right](https://raw.githubusercontent.com/digital-duck/openspec-console/main/docs/images/screenshots/2-Console-Tasks.png)
+
+
+![OpenSpec Dashboard](https://raw.githubusercontent.com/digital-duck/openspec-console/main/docs/images/screenshots/1-Dashboard.png)
+
 
 ## Quick start
 
