@@ -177,20 +177,20 @@
     <a href="#9" data-goto="9"><span class="n">09</span><span class="t">Verification tools by layer</span></a>
     <a href="#10" data-goto="10"><span class="n">10</span><span class="t">Four open-source SDD tools compared</span></a>
     <a href="#11" data-goto="11"><span class="n">11</span><span class="t">OpenSpec: lightweight for brownfield</span></a>
-    <a href="#12" data-goto="12"><span class="n">12</span><span class="t">On my own projects: more productive, more organized</span></a>
+    <a href="#12" data-goto="12"><span class="n">12</span><span class="t">Prototype experiences: productive,organized,auditable</span></a>
     <a href="#13" data-goto="13"><span class="n">13</span><span class="t">Every AI change passes the same gates</span></a>
     <a href="#14" data-goto="14"><span class="n">14</span><span class="t">openspec-ui: an agent around the loop</span></a>
     <a href="#15" data-goto="15"><span class="n">15</span><span class="t">Architecture: prototype now, AWS later</span></a>
     <a href="#16" data-goto="16"><span class="n">16</span><span class="t">One job per store, git as the truth</span></a>
     <a href="#17" data-goto="17"><span class="n">17</span><span class="t">Specs live in a central store</span></a>
-    <a href="#18" data-goto="18"><span class="n">18</span><span class="t">Adapter layer (only if a second tool arrives)</span></a>
+    <a href="#18" data-goto="18"><span class="n">18</span><span class="t">Tool-neutral Adapter layer</span></a>
     <a href="#19" data-goto="19"><span class="n">19</span><span class="t">Turn “I hope” into evidence</span></a>
     <a href="#20" data-goto="20"><span class="n">20</span><span class="t">Next steps and open questions</span></a>
     <a href="#21" data-goto="21"><span class="n">21</span><span class="t">References</span></a>
-    <a href="#22" data-goto="22"><span class="n">22</span><span class="t">Appendix: the problem</span></a>
-    <a href="#23" data-goto="23"><span class="n">23</span><span class="t">Appendix: the tools</span></a>
-    <a href="#24" data-goto="24"><span class="n">24</span><span class="t">Appendix: evaluations</span></a>
-    <a href="#25" data-goto="25"><span class="n">25</span><span class="t">Appendix: Quality Playbook, to evaluate</span></a>
+    <a href="#22" data-goto="22"><span class="n">22</span><span class="t">Appendix: The problem</span></a>
+    <a href="#23" data-goto="23"><span class="n">23</span><span class="t">Appendix: Tools</span></a>
+    <a href="#24" data-goto="24"><span class="n">24</span><span class="t">Appendix: Evaluations</span></a>
+    <a href="#25" data-goto="25"><span class="n">25</span><span class="t">Appendix: Quality Playbook</span></a>
   </nav>
 </section>
 
@@ -215,7 +215,6 @@
 <section class="slide" aria-label="How AI coding agent works">
   <p class="kicker">01 · Diagnosis · in Claude’s own words</p>
   <h2>How AI coding agent works</h2>
-  <p class="lead" style="margin-bottom:28px">These are <strong>Claude’s words, not mine</strong>. I asked it to reflect on how OpenSpec has helped our collaboration, and it described how it works on a complex build. This is its own account, not a measurement, and it shows where confidence can leak.</p>
   <div class="grid g-7-5" style="align-items:start">
     <div class="card accent">
       <span class="tag">Claude, in its own words</span>
@@ -232,19 +231,24 @@
       <div class="card"><span class="tag">Production ready</span><p>Backups, logging, access control and rollback are rarely in a prompt. State them as requirements up front.</p></div>
     </div>
   </div>
-  <p class="lead" style="margin-top:28px">The leaks are in the process, not in the AI: intent left unstated, plans lost when sessions are summarized, and “done” judged by the agent itself. That is a gap in our method, so the AI is not to blame.</p>
+  <p class="lead" style="margin-top:28px">The gaps are in the process, not in the AI: (1) intent left unstated, (2) plans lost when sessions are summarized, (3) “done” judged by the agent itself. </p>
 </section>
 
 <!-- 5 Back to basics -->
 <section class="slide" aria-label="Back to basics">
-  <p class="kicker">02 · Our approach</p>
+  <p class="kicker">02 · Proposed approach</p>
   <h2>Not new principles. New weight on old ones.</h2>
   <div class="grid g3">
     <div class="card"><span class="tag">What went wrong</span><h3>We expected too much</h3><p>Vibe coding skipped specs, independent verification, least privilege and audit trails, because the code <em>looked</em> finished.</p></div>
     <div class="card"><span class="tag">What changed</span><h3>The economics flipped</h3><p>The author is now a non-deterministic generator. It can write a plausible spec, code and tests that all share one misunderstanding.</p></div>
     <div class="card navy"><span class="tag navy" style="background:var(--teal)">Definition</span><h3>Confidence engineering</h3><p>Building evidence, verification and enforced authority into the work itself, so people and systems can tell when an action should proceed.</p></div>
   </div>
-  <p class="lead" style="margin-top:44px">Our approach: apply proven SDD discipline to vibe coding, with <strong>zero trust, 100% verify</strong>. We <strong>outsource the build</strong> to the AI coding agent, not the judgment. Agree the <strong>contract before code</strong> and keep <strong>verification and sign-off with the human</strong>, so control comes back to us instead of hoping the AI will do the magic.</p>
+  <p class="lead" style="margin-top:36px"><strong>Proposed approach</strong></p>
+  <ul class="lead" style="margin-top:10px">
+    <li>Apply proven SDD discipline to vibe coding, with <strong>zero trust, 100% verify</strong>.</li>
+    <li>We <strong>outsource the build</strong> to the AI coding agent, not the judgment.</li>
+    <li>Agree the <strong>contract before code</strong> and keep <strong>verification and sign-off with the human</strong>, so control comes back to us instead of hoping the AI will do the magic.</li>
+  </ul>
 </section>
 
 <!-- 6 Earns trust -->
@@ -359,7 +363,7 @@
       <h3>What makes SDD work</h3>
       <ul>
         <li><strong>Review the spec, not just the diff.</strong> Approving the proposal is the highest-leverage human moment.</li>
-        <li><strong>Make scenarios executable.</strong> Each scenario becomes a test, ideally written before the code.</li>
+        <li><strong>Make scenarios executable (BDD).</strong> Each scenario becomes a test, written before the code.</li>
         <li><strong>Avoid spec theater.</strong> One agent writing spec, code and tests in one pass is documentation, not confidence.</li>
         <li><strong>Gate it in CI.</strong> Validate on every PR; code changes link to an active change.</li>
         <li><strong>Archive with discipline.</strong> Specs that drift from code lose their value quietly.</li>
@@ -371,13 +375,18 @@
 <!-- 12 My experience -->
 <section class="slide" aria-label="My experience with OpenSpec">
   <p class="kicker">04 · My experience with OpenSpec</p>
-  <h2>On my own projects: more productive, more organized</h2>
+  <h2>Prototype experiences: productive,organized,auditable</h2>
   <div class="grid g3">
     <div class="card accent"><h3>More productive</h3><p>Each change starts from a written proposal, design and task list, so work picks up where it stopped instead of inside a long chat.</p></div>
     <div class="card accent"><h3>More organized</h3><p>One small change at a time, each in its own folder with proposal, delta specs, design and tasks.</p></div>
-    <div class="card accent"><h3>More auditable</h3><p>Every change leaves a reviewable trail: <code>proposal.md</code> tracks intent, <code>design.md</code> tracks architecture and best-practice compliance, and <code>tasks.md</code> tracks coding and testing.</p></div>
+    <div class="card accent"><h3>More auditable</h3><p>Every change leaves a reviewable trail:</p>
+      <ul style="margin-top:12px">
+        <li><code style="color:#DC2626;background:transparent;font-weight:700">proposal.md</code> tracks intent</li>
+        <li><code style="color:#DC2626;background:transparent;font-weight:700">design.md</code> tracks architecture and best-practice compliance</li>
+        <li><code style="color:#DC2626;background:transparent;font-weight:700">tasks.md</code> tracks coding and testing</li>
+      </ul></div>
   </div>
-  <p class="lead" style="margin-top:44px">OpenSpec externalizes the process and its artifacts, so the human and the agent can both read, correct and agree on them. This is my own experience on personal projects, not a measurement. Measuring it comes later in this deck.</p>
+  <p class="lead" style="margin-top:44px">OpenSpec externalizes the process and its artifacts, so the human and the agent can both read, correct and agree on them. <i>This is my initial prototype experience, not a measurement. </i></p>
 </section>
 
 <!-- 13 Workflow diagram -->
@@ -636,7 +645,7 @@
 <!-- 18 Adapter -->
 <section class="slide" aria-label="Adapter layer">
   <p class="kicker">07 · Adapter layer</p>
-  <h2>Adapter layer <span style="color:var(--teal)">(only if a second tool arrives)</span></h2>
+  <h2>Tool-neutral Adapter layer </h2>
   <div class="grid g3">
     <div class="card">
       <span class="tag">Adapter interface</span>
@@ -707,7 +716,7 @@
     </div>
     <div class="grid" style="gap:24px">
       <div class="card teal"><span class="tag navy">Decided</span><p><strong>Central spec store</strong>, outside target repos.</p></div>
-      <div class="card"><span class="tag">Open</span><ul><li>Which embedding model: Bedrock Titan v2, Cohere or local?</li><li>Search scope: all repos or per team?</li><li>When to move SQLite → DynamoDB and files → S3?</li></ul></div>
+      <div class="card"><span class="tag">Open</span><ul><li>Search scope: all repos or per team?</li><li>When to move SQLite → DynamoDB and files → S3?</li><li>Which embedding model?</li></ul></div>
     </div>
   </div>
 </section>
@@ -720,6 +729,7 @@
     <div class="grid" style="gap:20px">
       <div class="card ref-card"><h3>The problem</h3>
         <ul>
+          <li>Ran Isenberg: <a class="ref" href="https://ranthebuilder.cloud/blog/ai-driven-sdlc/" target="_blank" rel="noopener">“AI-SDLC: Secure, Governed AI-Driven Development Lifecycle”</a></li>
           <li>Andrew Stellman: <a class="ref" href="https://www.oreilly.com/radar/ai-is-writing-our-code-faster-than-we-can-verify-it/" target="_blank" rel="noopener">“AI is writing our code faster than we can verify it”</a></li>
           <li>Nakul Pandey: <a class="ref" href="https://engineering.salesforce.com/why-ai-generated-code-is-easy-but-engineering-trust-is-hard/" target="_blank" rel="noopener">“Why AI-Generated Code Is Easy but Engineering Trust Is Hard”</a></li>
           <li>Manish Kapur: <a class="ref" href="https://thenewstack.io/ai-code-confidence-gap/" target="_blank" rel="noopener">“The code confidence gap nobody's talking about”</a></li>
@@ -729,10 +739,10 @@
       </div>
       <div class="card ref-card"><h3>The tools</h3>
         <ul>
-          <li><a class="ref" href="https://github.com/Fission-AI/OpenSpec/blob/main/docs/opsx.md" target="_blank" rel="noopener">OpenSpec docs: OPSX workflow</a></li>
-          <li><a class="ref" href="https://github.github.com/spec-kit/" target="_blank" rel="noopener">GitHub Spec Kit documentation</a></li>
-          <li><a class="ref" href="https://github.com/bmad-code-org/BMAD-METHOD/releases" target="_blank" rel="noopener">BMAD Method releases</a></li>
-          <li><a class="ref" href="https://kiro.dev/docs/specs/" target="_blank" rel="noopener">AWS Kiro: Specs documentation</a></li>
+          <li><a class="ref" href="https://github.com/Fission-AI/OpenSpec/blob/main/docs/opsx.md" target="_blank" rel="noopener">OpenSpec</a></li>
+          <li><a class="ref" href="https://github.github.com/spec-kit/" target="_blank" rel="noopener">GitHub Spec Kit</a></li>
+          <li><a class="ref" href="https://github.com/bmad-code-org/BMAD-METHOD/releases" target="_blank" rel="noopener">BMAD Method</a></li>
+          <li><a class="ref" href="https://kiro.dev/docs/specs/" target="_blank" rel="noopener">AWS Kiro</a></li>
           <li><a class="ref" href="https://github.com/obra/superpowers" target="_blank" rel="noopener">Superpowers</a></li>
 
         </ul>
@@ -796,15 +806,20 @@
 <!-- 24 Appendix: Evaluations -->
 <section class="slide" aria-label="Appendix: Evaluations">
   <p class="kicker">Appendix · Early Evaluation & Evidence</p>
-  <h2 style="margin-bottom:18px">Specs help on larger changes, cost more on small ones</h2>
-  <table class="appx">
-    <tr><th style="width:17%">Source</th><th style="width:45%">Finding</th><th style="width:38%">Limits</th></tr>
-    <tr><td><b><a class="ref" href="https://uvik.net/blog/spec-driven-development-benchmark/" target="_blank" rel="noopener">Uvik benchmark</a></b><br>50 Python tickets</td><td>Merged: OpenSpec 42, Kiro 41, BMAD 41, Spec Kit 40, no spec 36. No gain on 1–2 file tickets; 80% vs 50% on 6+ files. Review defects 0.46 vs 0.86.</td><td>Vendor study, one model, private code. Stated noise is ±10 points, so Spec Kit's lead over no spec is inside it.</td></tr>
-    <tr><td><b><a class="ref" href="https://ranthebuilder.cloud/blog/i-tested-three-spec-driven-ai-tools-here-s-my-honest-take/" target="_blank" rel="noopener">Kdosha</a></b><br>Ran the Builder</td><td>One real feature: OpenSpec ranked first overall. Both OpenSpec and Spec Kit trusted caller-supplied context for authorization, and neither flagged it.</td><td>One person, February 2026 versions, subjective weighting.</td></tr>
-    <tr><td><b><a class="ref" href="https://martinfowler.com/articles/exploring-gen-ai/sdd-3-tools.html" target="_blank" rel="noopener">Böckeler</a></b><br>Fowler's site</td><td>Spec-first is valuable, but heavy workflows overshoot small tasks, create review overload, and agents still ignore instructions.</td><td>Thoughtful and independent. 2025; did not cover OpenSpec.</td></tr>
-    <tr><td><b><a class="ref" href="https://felipefontoura.com/articles/spec-driven-development-tools-compared/" target="_blank" rel="noopener">Fontoura</a></b></td><td>Same small change in four tools: near-identical code, cost 8× apart. OpenSpec guessed an open decision wrongly and flagged it. No tool enforced approval.</td><td>One run each on a tiny repo; the author sells a competing tool.</td></tr>
+  <table class="appx" style="font-size:14px">
+    <tr><th style="width:1%;white-space:nowrap">Source</th><th style="width:45%">Finding</th><th style="width:38%">Limits</th></tr>
+    <tr><td style="white-space:nowrap"><b><a class="ref" href="https://uvik.net/blog/spec-driven-development-benchmark/" target="_blank" rel="noopener">Uvik benchmark</a></b> · 50 Python tickets</td><td>Merged: OpenSpec 42, Kiro 41, BMAD 41, Spec Kit 40, no spec 36. No gain on 1–2 file tickets; 80% vs 50% on 6+ files. Review defects 0.46 vs 0.86.</td><td>Vendor study, one model, private code. Stated noise is ±10 points, so Spec Kit's lead over no spec is inside it.</td></tr>
+    <tr><td style="white-space:nowrap"><b><a class="ref" href="https://ranthebuilder.cloud/blog/i-tested-three-spec-driven-ai-tools-here-s-my-honest-take/" target="_blank" rel="noopener">Kdosha</a></b> · Ran the Builder</td><td>One real feature, three tools in four runs (BMAD in two modes, Spec Kit, OpenSpec): OpenSpec ranked first overall. Both OpenSpec and Spec Kit trusted caller-supplied context for authorization, and neither flagged it.</td><td>One person, February 2026 versions, subjective weighting.</td></tr>
+    <tr><td style="white-space:nowrap"><b><a class="ref" href="https://martinfowler.com/articles/exploring-gen-ai/sdd-3-tools.html" target="_blank" rel="noopener">Böckeler</a></b> · Fowler's site</td><td>Spec-first is valuable, but heavy workflows overshoot small tasks, create review overload, and agents still ignore instructions.</td><td>Thoughtful and independent. 2025; did not cover OpenSpec.</td></tr>
+    <tr><td style="white-space:nowrap"><b><a class="ref" href="https://felipefontoura.com/articles/spec-driven-development-tools-compared/" target="_blank" rel="noopener">Fontoura</a></b></td><td>Same small change in four tools: near-identical code, cost 8× apart. OpenSpec guessed an open decision wrongly and flagged it. No tool enforced approval.</td><td>One run each on a tiny repo; the author sells a competing tool.</td></tr>
+    <tr><td style="white-space:nowrap"><b><a class="ref" href="https://www.thoughtworks.com/radar/tools/openspec" target="_blank" rel="noopener">Thoughtworks Radar</a></b> · OpenSpec, Trial</td><td>Moved OpenSpec to Trial. Credits its spec-anchored, delta-based approach for existing systems.</td><td>An opinion, not a measurement. Notes specs do not self-update during implementation.</td></tr>
+    <tr><td style="white-space:nowrap"><b><a class="ref" href="https://medium.com/@mathivananmani/reviving-brownfield-projects-with-ai-a-comparative-look-at-github-spec-kit-openspec-and-bmad-a7bc5116dd9a" target="_blank" rel="noopener">Mathivanan</a></b> · Medium</td><td>Compares Spec Kit, OpenSpec and BMAD on reviving brownfield projects.</td><td>Practitioner write-up. To read.</td></tr>
+    <tr><td style="white-space:nowrap"><b><a class="ref" href="https://dev.to/willtorber/spec-kit-vs-bmad-vs-openspec-choosing-an-sdd-framework-in-2026-d3j" target="_blank" rel="noopener">Torber</a></b> · DEV Community</td><td>Spec Kit vs BMAD vs OpenSpec: how to choose an SDD framework in 2026.</td><td>Practitioner blog. To read.</td></tr>
+    <tr><td style="white-space:nowrap"><b><a class="ref" href="https://www.augmentcode.com/guides/spec-driven-development-brownfield-codebases" target="_blank" rel="noopener">Augment Code</a></b> · guide</td><td>Change-level specs, not full-system specs, work best in brownfield codebases.</td><td>Vendor guide.</td></tr>
+    <tr><td style="white-space:nowrap"><b><a class="ref" href="https://buildingwithgrace.substack.com/p/the-fork-report-openspec-by-fission" target="_blank" rel="noopener">The fork report</a></b> · Substack</td><td>A critical look at OpenSpec: a small org with commits dominated by one developer.</td><td>Dated claim; not checked against the live repo.</td></tr>
+    <tr><td style="white-space:nowrap"><b><a class="ref" href="https://www.thoughtworks.com/radar/languages-and-frameworks/github-spec-kit" target="_blank" rel="noopener">Thoughtworks Radar</a></b> · GitHub Spec Kit</td><td>Teams are experimenting with Spec Kit, mostly in brownfield. Other Radar entries say such frameworks suit greenfield better.</td><td>An opinion; the entries disagree.</td></tr>
+    <tr><td style="white-space:nowrap"><b><a class="ref" href="https://github.com/Fission-AI/OpenSpec" target="_blank" rel="noopener">OpenSpec</a></b> · GitHub repo</td><td>The project itself: releases, issues and discussions to review for activity.</td><td>Star counts in the sources I found conflict; check the live repo.</td></tr>
   </table>
-  <p class="appx-note">My reading: use a spec when a change is large or unclear, keep a light path for small ones, and make approval something the tool enforces.</p>
 </section>
 
 <!-- 25 Appendix: Quality Playbook -->
