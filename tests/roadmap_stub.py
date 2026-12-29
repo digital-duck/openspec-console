@@ -35,6 +35,15 @@ if sys.argv[1] == "locations":  # registered: `demo` with code in <base>/code, a
         {"id": "nocode", "store": str(base / "nocode"), "path": None, "missing": False, "url": None}]}))
     sys.exit(0)
 (base / "calls.log").open("a").write(" ".join(sys.argv[1:]) + "\\n")
+if sys.argv[1] == "evidence":
+    if (base / "evidence.fail").is_file():
+        sys.exit("Error: " + (base / "evidence.fail").read_text())
+    opts = dict(a.split("=", 1) for a in sys.argv[2:])
+    changes = base / "demo" / "openspec" / "changes"
+    name = opts["--change"]
+    folder = changes / name if (changes / name).is_dir() else next((changes / "archive").glob("*-" + name))
+    (folder / "evidence.md").write_text("# Test evidence: " + name + "\\n\\n1 scenarios: 1 covered.\\n")
+    print("wrote " + str(folder / "evidence.md")); sys.exit(0)
 opts = dict(a.split("=", 1) if "=" in a else (a, "") for a in sys.argv[2:])
 repo = opts["--repo"]
 root = base / repo

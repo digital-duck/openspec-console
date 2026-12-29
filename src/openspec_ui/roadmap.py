@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import json
 import os
+import re
 import subprocess
 import threading
 import time
@@ -21,10 +22,12 @@ from typing import Any, Callable, Sequence
 from zinet import load_graph
 from zinet.openspec.roadmap import load_roadmap
 
-REQUIRES = "the Console needs a current `{name}` with `roadmap` and `locations` (set OPENSPEC_UI_STORE_COMMAND to its name or path)"
+REQUIRES = "the Console needs a current `{name}` with `roadmap`, `locations` and `evidence` (set OPENSPEC_UI_STORE_COMMAND to its name or path)"
 CACHE_SECONDS = 3.0  # one page view asks for the registered repos several times
 ROADMAP_FILE = "roadmap.graph.yaml"
 REFRESHES_AT_ONCE = 4
+EVIDENCE_FILE = "evidence.md"
+_CHANGE_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]*")
 
 Fingerprint = frozenset[tuple[str, int, int]]
 
@@ -66,6 +69,18 @@ def _markdown(base: Path, relative: str) -> str | None:
         return path.read_text(encoding="utf-8", errors="replace") if path.is_file() else None
     except OSError as e:
         raise RoadmapError(f"cannot read {relative!r}: {e}") from None
+
+
+def _change_folder(base: Path, name: str) -> Path | None:
+    """The folder of a change under `openspec/`, open or archived."""
+    if not _CHANGE_NAME.fullmatch(name) or name == "archive":
+        return None
+    changes = base / "changes"
+    if (changes / name).is_dir():
+        return changes / name
+    dated = re.compile(rf"(\d{{4}}-\d{{2}}-\d{{2}}-)?{re.escape(name)}")
+    found = sorted(p for p in (changes / "archive").glob("*") if p.is_dir() and dated.fullmatch(p.name))
+    return found[-1] if found else None
 
 
 class RoadmapTool:
@@ -243,8 +258,21 @@ class RoadmapTool:
             wanted += [(f"pending in {c}", nodes[f"doc:{c}/specs/{name}"].meta["path"]) for c in node.meta["modified_by"]]
         else:  # a draft exists only as the deltas of its changes
             wanted = [(f"delta from {c}", nodes[f"doc:{c}/specs/{name}"].meta["path"]) for c in node.meta["modified_by"]]
-        return {"kind": kind, "name": name,
+        evidence = None
+        if kind == "change" and (folder := _change_folder(base, name)) and (folder / EVIDENCE_FILE).is_file():
+            relative = (folder / EVIDENCE_FILE).relative_to(base).as_posix()
+            evidence = {"path": relative, "text": _markdown(base, relative)}
+        return {"kind": kind, "name": name, "evidence": evidence,
                 "documents": [{"label": label, "path": path, "text": _markdown(base, path)} for label, path in wanted]}
+
+    def evidence(self, repo: str, change: str, folder: str | None = None) -> dict[str, Any]:
+        """Run the command's `evidence` report for one change, which writes `evidence.md`; returns {path}, the file it wrote.
+        `folder`: where the code is when not the recorded place (a worktree)."""
+        base = Path(self.store(repo)["store"]) / "openspec"
+        if repo.startswith("-") or not _change_folder(base, change):
+            raise RoadmapError(f"no change {change!r} in {repo!r}")
+        out = self._exec([self.binary, "evidence", f"--repo={folder or repo}", f"--change={change}"])
+        return {"path": next((line.removeprefix("wrote ") for line in out.splitlines() if line.startswith("wrote ")), None)}
 
     def _regenerate(self, repo: str) -> None:
         """Run the command, with the repo's lock held. The fingerprint is taken first, so a file saved meanwhile is noticed later."""

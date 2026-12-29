@@ -49,6 +49,10 @@ class ApiClient:
     def snapshot_roadmap(self, repo: str, name: str) -> dict:
         return self._call("POST", "/roadmap/snapshot", json={"repo": repo, "name": name})
 
+    def run_evidence(self, repo: str, change: str) -> dict:
+        """Write the change's test evidence report."""
+        return self._call("POST", "/evidence", json={"repo": repo, "change": change}, timeout=70.0)
+
     def board(self) -> dict:
         """All repos' changes. Out-of-date roadmaps are refreshed first, which takes a while after a fresh clone."""
         return self._call("POST", "/board/refresh", timeout=60.0)
@@ -92,8 +96,8 @@ class ApiClient:
         """The chat view; `events` are those after the given number."""
         return self._call("GET", "/chat", params={"repo": repo, "after": after} | ({"change": change} if change else {}))
 
-    def chat_send(self, repo: str, message: str, change: Optional[str] = None) -> dict:
-        return self._call("POST", "/chat/send", json={"repo": repo, "message": message, "change": change})
+    def chat_send(self, repo: str, message: str, change: Optional[str] = None, spec: Optional[dict] = None) -> dict:
+        return self._call("POST", "/chat/send", json={"repo": repo, "message": message, "change": change, "spec": spec})
 
     def chat_sync_now(self, repo: str, on: bool, change: Optional[str] = None) -> dict:
         return self._call("POST", "/chat/sync-now", json={"repo": repo, "on": on, "change": change})

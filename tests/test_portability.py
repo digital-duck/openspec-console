@@ -6,7 +6,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 SCAN = list((ROOT / "src" / "openspec_ui").rglob("*.py"))
 
-FORBIDDEN = [r"\bPRAGMA\b", r"\bAUTOINCREMENT\b", r"(?<!\.)\bsqlite3\b", r"sqlite_master", r"sqlalchemy\.dialects", r"\.text\("]
+FORBIDDEN = [r"\bPRAGMA\b", r"\bAUTOINCREMENT\b", r"(?<!\.)\bsqlite3\b", r"sqlite_master", r"sqlalchemy\.dialects", r"(?<!st)\.text\("]
 
 
 # The one file that opens the connection may set SQLite's lock wait and journal mode (database-access).

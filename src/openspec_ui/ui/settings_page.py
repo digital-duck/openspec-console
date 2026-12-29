@@ -82,6 +82,33 @@ def form(client: ApiClient, data: dict[str, Any]) -> None:
         st.rerun()
 
 
+def evidence_form(client: ApiClient, data: dict[str, Any]) -> None:
+    """The repos whose turns ask the agent for test evidence."""
+    if "test_evidence" not in data:
+        st.caption("Restart `openspec-console serve` to choose the repos audited for test evidence.")
+        return
+    try:
+        repos = [r["value"] for r in client.roadmap_repos()]
+    except ApiError as e:
+        st.error(e.message, title="Cannot list repos")
+        return
+    chosen = data["test_evidence"]
+    with st.form("evidence_form", border=True):
+        st.session_state.setdefault("settings_test_evidence", chosen)
+        picked = st.multiselect("Repos audited for test evidence", [*repos, *(r for r in chosen if r not in repos)],
+                                key="settings_test_evidence",
+                                help="In these repos each message asks the agent to link new spec scenarios with their tests and to "
+                                     "report the gaps. Nothing is blocked.")
+        saved = st.form_submit_button("Save", key="settings_evidence_save")
+    if saved:
+        try:
+            client.save_settings(test_evidence=picked or None)
+            st.session_state["settings_saved"] = True
+        except ApiError as e:
+            st.session_state["settings_error"] = e.message
+        st.rerun()
+
+
 def agents_table(agents: list[dict[str, Any]]) -> None:
     st.dataframe([{"Agent": a["name"], "Provider": a.get("provider", "-"), "Installed": "yes" if a["installed"] else "no", "Version": a["version"] or "-",
                    "Supported": "yes" if a["supported"] else "not supported yet"} for a in agents],
@@ -131,6 +158,7 @@ def show_agent(client: ApiClient, data: dict[str, Any]) -> None:
     st.subheader("Agent")
     st.caption("How the app runs the agent. Permission requests and questions still wait for you; nothing here changes that.")
     form(client, data)
+    evidence_form(client, data)
     st.caption(f"Extra model names go under `models:` in the settings file, `{data['file']}`.")
     st.subheader("Coding agents")
     agents_table(data["agents"])

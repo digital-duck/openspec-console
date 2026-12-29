@@ -11,7 +11,7 @@ from typing import Any, Optional
 import streamlit as st
 
 from openspec_ui.ui.client import ApiClient, ApiError
-from openspec_ui.ui.shared import store_name, store_params
+from openspec_ui.ui.shared import plain, store_name, store_params
 
 DECISIONS = {"once": "Allowed once", "session": "Allowed for this session", "deny": "Denied", "auto": "Accepted automatically"}
 OTHER = "Other (type below)"
@@ -188,7 +188,7 @@ def changed(seen: dict[str, Any], now: dict[str, Any]) -> bool:
     return any(seen.get(k) != now.get(k) for k in keys)
 
 
-def transcript(client: ApiClient, repo: str, change: Optional[str]) -> None:
+def transcript(client: ApiClient, repo: str, change: Optional[str], spec: Optional[dict[str, Any]] = None) -> None:
     try:
         view = chat_view(client, repo, change)
     except ApiError as e:
@@ -198,7 +198,10 @@ def transcript(client: ApiClient, repo: str, change: Optional[str]) -> None:
     if seen and changed(seen, summary(view)):
         st.rerun(scope="app")  # something happened elsewhere or the turn ended: draw the page again
     branch = f" · branch `{view['branch']}`" if view.get("branch") else ""
-    st.markdown(f"**{change or 'No change selected'}** · phase: {view['phase']}{branch}")
+    if spec and not change:  # a spec is looked at, not worked on: it has no phase
+        st.markdown(f"**Spec {plain(spec['name'], 60)}** · {plain(spec['state'], 20)}")
+    else:
+        st.markdown(f"**{change or 'No change selected'}** · phase: {view['phase']}{branch}")
     if "last_seq" not in view:  # the page takes new code at once; the engine only when restarted
         st.warning("The engine is older than this page. Restart `openspec-console serve` when no turn is running.")
     if view["warning"]:
@@ -355,7 +358,7 @@ def show_waiting(place: Any, repo: str, view: dict[str, Any]) -> None:
 
 
 def show_chat(client: ApiClient, repo: str, change: Optional[str],
-              ticked: Optional[dict[str, str]] = None) -> Optional[dict[str, Any]]:
+              ticked: Optional[dict[str, str]] = None, spec: Optional[dict[str, Any]] = None) -> Optional[dict[str, Any]]:
     """Call inside `with st.sidebar`. Returns the chat view it read, if it could."""
     try:
         view = chat_view(client, repo, change)
@@ -369,7 +372,7 @@ def show_chat(client: ApiClient, repo: str, change: Optional[str],
     show_others(repo, view.get("others"))
     available = bool(view["path"]) and not view["missing"]
     show_actions(client, repo, change, view, available and not running, ticked)
-    st.fragment(run_every=RUNNING_POLL if running else IDLE_POLL)(transcript)(client, repo, change)
+    st.fragment(run_every=RUNNING_POLL if running else IDLE_POLL)(transcript)(client, repo, change, spec)
     if not available:
         st.info(f"`{repo}` is registered, but where its code is has not been recorded, so the chat is off. "
                 f"Run `{store_name(client)} register <path to the {repo} code>`.")
@@ -379,7 +382,7 @@ def show_chat(client: ApiClient, repo: str, change: Optional[str],
     new = right.button("New conversation", key="chat_new", disabled=running or not view["session"], width="stretch")
     try:
         if message:
-            client.chat_send(repo, message, change)
+            client.chat_send(repo, message, change, spec)
         if stop:
             client.chat_stop(repo, change)
         if new:

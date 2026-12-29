@@ -69,6 +69,7 @@ def texts(at) -> str:
 # --- the menu and addresses
 
 def test_the_board_opens_first(make):
+    """Covers: change-board.32"""
     at = board(make())
     assert set(names(at)) == {"new-idea", "ready-one", "going", "add-x"} and "roadmap_repo" not in [s.key for s in at.selectbox]
 
@@ -83,15 +84,16 @@ def test_the_menu_is_one_flat_list(make, monkeypatch):
 
 
 def test_an_old_console_bookmark_opens_the_console(make):
+    """Covers: change-board.33"""
     w = make()
     w.client.refresh_roadmap("demo")
     at = board(w, store="stores", repo="demo", view="changes", item="ready-one")
     assert at.selectbox(key="roadmap_repo").value == "demo" and "ready-one" in [s.value for s in at.main.subheader]
-    assert {k: at.query_params[k] for k in ("repo", "view", "item")} == {"repo": "demo", "view": "changes", "item": "ready-one"} or \
-        at.query_params["item"] == ["ready-one"]
+    assert {k: at.query_params[k] for k in ("repo", "view", "item")} == {"repo": "demo", "view": "changes", "item": "ready-one"}
 
 
 def test_a_card_opens_its_change_when_the_console_showed_another_repo(make):
+    """Covers: change-board.18, change-board.31"""
     w = make()
     at = open_page(w.client, repo="demo", view="milestones")
     at.switch_page("board_page.py")
@@ -104,11 +106,23 @@ def test_a_card_opens_its_change_when_the_console_showed_another_repo(make):
     at.run()
     assert not at.exception and at.selectbox(key="roadmap_repo").value == "other"
     assert "going" in [s.value for s in at.main.subheader]
+    assert any("tasks (1/2)" in t.value for t in at.main.text)  # the count its card showed
+
+
+def test_the_menu_goes_back_to_the_board_from_a_repo(make):
+    """Covers: change-board.34"""
+    w = make()
+    at = open_page(w.client, repo="demo", view="changes", item="ready-one")
+    at.switch_page("board_page.py")
+    at.query_params.clear()  # as picking OpenSpec in the menu does
+    at.run()
+    assert set(names(at)) == {"new-idea", "ready-one", "going", "add-x"} and "roadmap_repo" not in [s.key for s in at.selectbox]
 
 
 # --- cards
 
 def test_each_stage_has_its_column_and_count(make):
+    """Covers: change-board.1, change-board.2, change-board.3, change-board.4"""
     at = board(make())
     assert headings(at) == ["**Planning** (1)", "**Ready to apply** (1)", "**In progress** (1)", "**Complete** (1)"]
     where = columns(at)
@@ -116,17 +130,20 @@ def test_each_stage_has_its_column_and_count(make):
 
 
 def test_a_card_shows_repo_summary_and_progress_or_artifacts(make):
+    """Covers: change-board.6, change-board.9"""
     found = html(board(make()))
     assert "Moves on." in found and "1/2 tasks" in found and "0/2 tasks" in found and "1/1 tasks" in found and ">other<" in found
     assert "\u2192 Proposal next" in found and "\u2026 Specs" in found
 
 
 def test_text_of_a_proposal_is_never_markup(make):
+    """Covers: change-board.8"""
     found = html(board(make()))
     assert "Greets &lt;b&gt;people&lt;/b&gt; well." in found and "<b>" not in found
 
 
 def test_a_card_says_that_the_agent_waits_or_runs(make, monkeypatch):
+    """Covers: change-board.11, change-board.12, change-board.13"""
     w = make([ASK])
     w.send(change="ready-one")
     item = w.waiting()
@@ -141,6 +158,7 @@ def test_a_card_says_that_the_agent_waits_or_runs(make, monkeypatch):
 
 
 def test_a_turn_without_a_change_is_a_line_above_the_columns(make):
+    """Covers: change-board.14"""
     w = make([ASK])
     w.send()
     w.waiting()
@@ -151,6 +169,7 @@ def test_a_turn_without_a_change_is_a_line_above_the_columns(make):
 # --- trouble
 
 def test_a_repo_in_trouble_is_named_and_the_rest_is_shown(make):
+    """Covers: change-board.20"""
     w = make()
     board(w)
     (w.base / "demo" / "openspec" / "milestones.yaml").write_text("milestones: [{id: a}, {id: a}]\n")
@@ -163,6 +182,7 @@ def answering(handler) -> ApiClient:
 
 
 def test_an_unreachable_engine_is_an_error_not_a_crash():
+    """Covers: change-board.22"""
     def refuse(request):
         raise httpx.ConnectError("refused")
 
@@ -186,6 +206,7 @@ def test_a_card_link_is_the_address_the_console_keeps(make, monkeypatch):
 
 
 def test_picking_a_repo(make):
+    """Covers: change-board.27"""
     at = board(make())
     pills = at.main.get("button_group")[0]
     assert [o.content for o in pills.proto.options] == ["All (4)", ":blue[\u25CF] demo (3)", ":orange[\u25CF] other (1)"]
@@ -199,6 +220,7 @@ def two_stores(w, monkeypatch, names=("openspec-store", "graph-store")):
 
 
 def test_the_store_choice_opens_on_openspec_store(make, monkeypatch):
+    """Covers: change-board.23"""
     w = make()
     two_stores(w, monkeypatch)
     at = board(w)
@@ -209,6 +231,7 @@ def test_the_store_choice_opens_on_openspec_store(make, monkeypatch):
 
 
 def test_picking_another_store_or_all(make, monkeypatch):
+    """Covers: change-board.24"""
     w = make()
     two_stores(w, monkeypatch)
     at = board(w)
@@ -220,6 +243,7 @@ def test_picking_another_store_or_all(make, monkeypatch):
 
 
 def test_without_openspec_store_the_choice_opens_on_all(make, monkeypatch):
+    """Covers: change-board.23"""
     w = make()
     two_stores(w, monkeypatch, ("co1", "co2"))
     at = board(w)
@@ -227,6 +251,7 @@ def test_without_openspec_store_the_choice_opens_on_all(make, monkeypatch):
 
 
 def test_one_store_has_no_store_choice(make):
+    """Covers: change-board.25"""
     assert "board_store" not in [e.key for e in board(make()).selectbox]
 
 
@@ -238,12 +263,14 @@ def pick(at, repo):
 
 @pytest.mark.parametrize("q, expected", [("READY", {"ready-one"}), ("Moves", {"going"}), ("other", {"going"}), ("  ", {"new-idea", "ready-one", "going", "add-x"})])
 def test_search_covers_name_repo_and_summary(make, q, expected):
+    """Covers: change-board.28"""
     at = board(make())
     at.text_input(key="board_q").input(q).run()
     assert set(names(at)) == expected
 
 
 def test_nothing_matches(make):
+    """Covers: change-board.29"""
     at = board(make())
     at.text_input(key="board_q").input("nowhere").run()
     assert "No change matches." in texts(at) and not names(at) and not headings(at)
@@ -263,6 +290,7 @@ def test_sorting(make):
 
 
 def test_archived_changes_are_listed_on_request_newest_first(make):
+    """Covers: change-board.30"""
     w = make()
     for day in range(1, 29):
         stub.make_change(w.base, f"archive/2026-01-{day:02}-old-{day}")
@@ -277,6 +305,7 @@ def test_archived_changes_are_listed_on_request_newest_first(make):
 
 
 def test_a_check_shows_new_progress_and_keeps_the_choices(make):
+    """Covers: change-board.19"""
     w = make()
     at = board(w)
     pick(at, "demo")
@@ -290,6 +319,7 @@ def test_a_check_shows_new_progress_and_keeps_the_choices(make):
 
 
 def test_the_board_checks_by_itself_often_enough(make, monkeypatch):
+    """Covers: change-board.19"""
     import streamlit as st
 
     every, real = [], st.fragment
@@ -310,6 +340,7 @@ def test_the_choices_survive_a_visit_to_the_console(make):
 
 
 def test_clear_empties_the_search_and_puts_store_and_sort_back(make, monkeypatch):
+    """Covers: change-board.26"""
     w = make()
     two_stores(w, monkeypatch)
     at = board(w)
@@ -317,11 +348,13 @@ def test_clear_empties_the_search_and_puts_store_and_sort_back(make, monkeypatch
     at.selectbox(key="board_sort").set_value("Name Z-A").run()
     at.text_input(key="board_q").set_value("going").run()
     pick(at, "demo")
+    at.toggle(key="board_archived").set_value(True).run()
     at.button(key="board_clear").click().run()
     assert not at.exception, at.exception
     assert at.text_input(key="board_q").value == "" and at.selectbox(key="board_sort").value == "Name A-Z"
     assert at.selectbox(key="board_store").value == "openspec-store"
     assert at.session_state["board_repo"] == "demo"  # the repo pill is not part of Clear
+    assert at.toggle(key="board_archived").value is True  # nor is the Archived switch
 
 
 def test_the_controls_are_in_the_sidebar_in_order(make, monkeypatch):

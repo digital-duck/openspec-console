@@ -1,12 +1,15 @@
 """The board's data: fresh roadmap files, stages, summaries, artifacts and the marks of running turns."""
+import asyncio
 import os
 import shutil
+import threading
 
 import pytest
 
 import chat_helpers as h
 import roadmap_stub as stub
 from clone_world import CloneWorld
+from openspec_ui.agent.base import finished
 from openspec_ui.board import Board, stage, summary, with_turns
 from openspec_ui.roadmap import RoadmapError, RoadmapTool
 
@@ -48,6 +51,7 @@ def cards(answer, repo="demo") -> dict:
 # --- fresh roadmap files
 
 def test_a_missing_roadmap_is_generated_and_then_left_alone(base, board):
+    """Covers: change-board.16"""
     board.read()
     assert target(base).is_file() and refreshes(base) == 1
     board.read()
@@ -55,6 +59,7 @@ def test_a_missing_roadmap_is_generated_and_then_left_alone(base, board):
 
 
 def test_each_kind_of_edit_causes_one_refresh(base, board):
+    """Covers: change-board.15, change-board.17"""
     changes = base / "demo" / "openspec" / "changes"
     stub.make_change(base, "add-y", "- [ ] one\n- [ ] two\n")
     stub.make_change(base, "add-z", "- [ ] one\n")
@@ -74,6 +79,7 @@ def test_each_kind_of_edit_causes_one_refresh(base, board):
 
 
 def test_after_a_restart_only_an_out_of_date_roadmap_is_refreshed(base, board):
+    """Covers: change-board.16"""
     board.read()
     Board(RoadmapTool(board.roadmaps.binary)).read()
     assert refreshes(base) == 1
@@ -100,6 +106,7 @@ def test_a_file_saved_during_a_refresh_is_noticed_at_the_next_check(base, tool, 
 
 
 def test_a_failed_refresh_is_not_repeated_until_a_file_changes(base, board):
+    """Covers: change-board.20, change-board.21"""
     board.read()
     plan = base / "demo" / "openspec" / "milestones.yaml"
     plan.write_text(BAD_PLAN)
@@ -146,10 +153,20 @@ def test_the_repo_list_may_be_older_for_the_board(tool, monkeypatch):
     ("active", 0, 0, "planning"), ("active", 0, 6, "ready"), ("active", 4, 11, "in_progress"),
     ("complete", 3, 3, "complete"), ("archived", 2, 3, "archived"), ("planned", 0, 0, None)])
 def test_stage(state, done, total, expected):
+    """Covers: change-board.1, change-board.2, change-board.3, change-board.4"""
     assert stage(state, {"done": done, "total": total}) == expected
 
 
+def test_a_change_with_no_task_is_in_planning(base, board):
+    """Covers: change-board.1"""
+    stub.make_change(base, "no-file")
+    stub.make_change(base, "no-task", "# Tasks\n\nNothing to do yet.\n")
+    found = cards(board.read())
+    assert [found[n]["stage"] for n in ("no-file", "no-task")] == ["planning", "planning"]
+
+
 def test_a_planned_change_is_not_on_the_board(base, board):
+    """Covers: change-board.5"""
     (base / "demo" / "openspec" / "milestones.yaml").write_text(stub.PLAN)
     assert list(cards(board.read())) == ["add-x"]
 
@@ -164,6 +181,7 @@ def test_a_planned_change_is_not_on_the_board(base, board):
     ("```\ncode\n```\nText.", "Text."),
     ("", None)])
 def test_summary(why, expected):
+    """Covers: change-board.6, change-board.8"""
     assert summary(f"# Proposal\n\n## Why\n\n{why}\n\n## What Changes\n\n- No.\n") == expected
 
 
@@ -177,6 +195,7 @@ def test_a_proposal_without_why_has_no_summary():
 
 
 def test_a_change_without_a_proposal_has_no_summary(base, board):
+    """Covers: change-board.7"""
     stub.make_change(base, "add-y", "- [ ] one\n", why="Because.")
     found = cards(board.read())
     assert found["add-y"]["summary"] == "Because." and found["add-x"]["summary"] is None
@@ -214,6 +233,7 @@ def asked(base):
 
 
 def test_artifacts_say_what_is_next(base, board):
+    """Covers: change-board.9"""
     stub.make_change(base, "new")
     stub.make_change(base, "no-specs", why="Because.")
     (base / "demo" / "openspec" / "changes" / "no-specs" / ".openspec.yaml").write_text("skip_specs: true\n")
@@ -233,6 +253,7 @@ def test_artifacts_are_asked_for_again_only_after_an_edit(base, board):
 
 
 def test_without_an_answer_the_card_is_shown_without_artifacts(base, tool, board):
+    """Covers: change-board.10"""
     stub.make_change(base, "broken")
     stub.make_change(base, "new")
     answer = board.read()
@@ -266,6 +287,7 @@ def ask_board(w):
 
 
 def test_a_waiting_turn_marks_its_card_until_it_ends(make):
+    """Covers: change-board.12, change-board.13"""
     w = make(h.World, [ASK])
     w.send(change="add-x")
     item = w.waiting()
@@ -277,7 +299,35 @@ def test_a_waiting_turn_marks_its_card_until_it_ends(make):
     assert w.chat.active() == [] and cards(ask_board(w))["add-x"]["agent"] is None
 
 
+def test_a_question_marks_its_card_as_waiting(make):
+    """Covers: change-board.12"""
+    w = make(h.World, [("ask", "AskUserQuestion", {"questions": [{"question": "Which?", "options": [{"label": "A"}]}]})])
+    w.send(change="add-x")
+    assert w.waiting()["kind"] == "question"
+    assert cards(ask_board(w))["add-x"]["agent"] == "waiting"
+
+
+def test_a_working_turn_marks_its_card_as_running(make):
+    """Covers: change-board.11"""
+    w = make(h.World)
+    release = threading.Event()
+
+    async def working(request, ask):
+        while not release.is_set():
+            await asyncio.sleep(0.01)
+        yield finished("done", "s", None)
+
+    w.agent.run_turn = working
+    w.send(change="add-x")
+    try:
+        assert cards(ask_board(w))["add-x"]["agent"] == "running"
+    finally:
+        release.set()
+    w.wait()
+
+
 def test_a_turn_without_a_change_is_listed_apart(make):
+    """Covers: change-board.14"""
     w = make(h.World, [ASK])
     w.send()
     w.waiting()
@@ -325,6 +375,7 @@ def test_with_several_checkouts_each_repo_names_its_own(base, tool):
 
 
 def test_one_repos_trouble_does_not_hide_the_others(make):
+    """Covers: change-board.20"""
     w = make(h.World)
     (w.base / "added.txt").write_text("other")
     stub.make_change(w.base, "add-o", "- [x] one\n- [ ] two\n", why="Other work.", repo="other")

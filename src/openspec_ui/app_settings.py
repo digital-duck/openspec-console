@@ -30,8 +30,9 @@ MODEL_VERSIONS = ("claude-opus-5-6", "claude-sonnet-5-6", "claude-sonnet-5-5", "
 BUILT_IN_MODELS = (*MODEL_ALIASES, *MODEL_VERSIONS)
 EFFORTS = ("low", "medium", "high", "xhigh", "max")
 TURNS_MIN, TURNS_MAX = 1, 10
-KEYS = ("runner", "model", "effort", "max_turns", "pi_model")
+KEYS = ("runner", "model", "effort", "max_turns", "pi_model", "test_evidence")
 _MODEL_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._:\[\]/-]{0,99}")
+_REPO_NAME = re.compile(r"[A-Za-z0-9][A-Za-z0-9._-]{0,99}")
 _PROVIDER_NAME = re.compile(r"[a-z0-9][a-z0-9-]{0,49}")
 PI_BINARY = "pi"
 PI_MISSING = "Pi is not installed where the engine runs (`pi` is not on its PATH)."
@@ -135,6 +136,9 @@ class AppSettings:
         elif key == "effort":
             if value not in EFFORTS:
                 raise SettingsError(f"effort must be one of {', '.join(EFFORTS)}.")
+        elif key == "test_evidence":
+            if not isinstance(value, list) or not all(isinstance(v, str) and _REPO_NAME.fullmatch(v) for v in value):
+                raise SettingsError("test_evidence must be a list of repo names.")
         elif key == "max_turns":
             if isinstance(value, bool) or not isinstance(value, int) or not TURNS_MIN <= value <= TURNS_MAX:
                 raise SettingsError(f"max_turns must be a whole number from {TURNS_MIN} to {TURNS_MAX}.")
@@ -152,6 +156,10 @@ class AppSettings:
                     raise SettingsError(f"{self.path}: {e}") from None
                 out[key] = data[key]
         return out
+
+    def audited(self) -> list[str]:
+        """The repos where the test evidence audit is on: their turns ask the agent for it. None until chosen."""
+        return list(dict.fromkeys(self.chosen().get("test_evidence", [])))
 
     # --- what is in force
 

@@ -29,10 +29,19 @@ from .setup import SetupBusy, SetupError, SetupService
 LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 
 
+class SpecIn(BaseModel):
+    """The spec selected in the Specs view, as the page shows it: what the agent is told with a message."""
+    name: str
+    state: str = "published"
+    changes: list[str] = []
+    modified_by: list[str] = []
+
+
 class SendIn(BaseModel):
     repo: str
     message: str
     change: Optional[str] = None
+    spec: Optional[SpecIn] = None
 
 
 class ActionIn(BaseModel):
@@ -106,6 +115,11 @@ class SnapshotIn(BaseModel):
     name: str
 
 
+class EvidenceIn(BaseModel):
+    repo: str
+    change: str
+
+
 class SettingsIn(BaseModel):
     """Only the settings sent are changed; null puts one back to its default."""
 
@@ -114,6 +128,7 @@ class SettingsIn(BaseModel):
     effort: Optional[str] = None
     max_turns: Optional[int] = None
     pi_model: Optional[str] = None
+    test_evidence: Optional[list[str]] = None
 
 
 class StoreIn(BaseModel):
@@ -213,6 +228,10 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
     def snapshot_roadmap(body: SnapshotIn):
         return roadmaps.snapshot(body.repo, body.name)
 
+    @app.post("/evidence")
+    async def run_evidence(body: EvidenceIn):
+        return await chat.evidence(body.repo, body.change)
+
     # the board of all repos: refreshes the roadmap files that are out of date, so it is a POST
     @app.post("/board/refresh")
     async def refresh_board():
@@ -242,7 +261,7 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
 
     @app.post("/chat/send", status_code=202)
     async def chat_send(body: SendIn):
-        return await chat.send(body.repo, body.message, body.change)
+        return await chat.send(body.repo, body.message, body.change, spec=body.spec.model_dump() if body.spec else None)
 
     @app.post("/chat/answer")
     async def chat_answer(body: ReplyIn):
@@ -286,13 +305,14 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
     @app.get("/settings")
     def get_settings():
         app_settings = chat.app_settings
-        error, values = None, None
+        error, values, audited = None, None, []
         try:
             values = app_settings.values()
+            audited = app_settings.audited()
         except SettingsError as e:
             error = str(e)
         problem = chat.agent_problem()
-        return {"values": values, "error": error, "file": str(app_settings.path), "choices": app_settings.choices(),
+        return {"values": values, "test_evidence": audited, "error": error, "file": str(app_settings.path), "choices": app_settings.choices(),
                 "agents": agents(), "store": roadmaps.info(version=True), "sign_in": {"ok": problem is None, "problem": problem}}
 
     @app.put("/settings")

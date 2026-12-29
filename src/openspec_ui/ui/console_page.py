@@ -26,6 +26,7 @@ STATE_TEXT = {
 }
 CHANGE_EMOJI = {"archived": "✅", "complete": "📦", "active": "🚧", "planned": "🗓️"}
 SPEC_EMOJI = {"published": "✅", "modifying": "🚧", "draft": "📝"}
+SPEC_ORDER = ("draft", "modifying", "published")
 VIEWS = {"milestones": "Milestones", "specs": "Specs", "changes": "Changes", "decisions": "Decisions"}
 DECISION_EMOJI = {"pending": "❓", "answered": "💬", "approved": "✅"}
 CHANGE_TABS = ("proposal", "design", "tasks")
@@ -36,7 +37,7 @@ TAB_ORDER = ("explore", "proposal", "specs", "design", "tasks", "verify", "revie
 def item_row(item: dict[str, Any], priority: Optional[str] = None) -> dict[str, Any]:
     tasks = item["tasks"]
     row = {"Item": item["change"], "State": STATE_TEXT.get(item["state"], item["state"]),
-           "Tasks": f"{tasks['done']}/{tasks['total']}" if tasks["total"] else "-"}
+           "Tasks": f"{tasks['done']}/{tasks['total']}"}  # 0/0 with no tasks: the same shape for every change
     if priority:
         row.update(Priority=priority, Size=item["size"] or "-")
     return row
@@ -235,9 +236,10 @@ def show_documents(client: ApiClient, repo: str, kind: str, name: str, is_open: 
     if payload.get("worktree") and not is_open:
         show_worktree(client, repo, name, payload["worktree"])
     found = {d["label"]: d for d in documents}
+    evidence = payload.get("evidence")  # a generated report: shown with the review, never approved
     # a change always offers proposal, design and tasks, so an unwritten one is visible as such
     deltas = {label: d for label, d in found.items() if label.startswith("specs/")} if kind == "change" else {}
-    there = {*CHANGE_TABS, *found, *(["specs"] if deltas else [])}
+    there = {*CHANGE_TABS, *found, *(["specs"] if deltas else []), *(["review"] if evidence else [])}
     labels = [label for label in TAB_ORDER if label in there] if kind == "change" else list(found)
     if not labels:
         st.caption("No documents.")
@@ -251,9 +253,22 @@ def show_documents(client: ApiClient, repo: str, kind: str, name: str, is_open: 
             if label == "specs" and deltas:
                 show_deltas(client, repo, name, deltas, is_open, bool(broken))
             elif document is None:
-                st.caption("Not written yet.")
+                if not (label == "review" and evidence):
+                    st.caption("Not written yet.")
             else:
                 show_document(client, repo, kind, name, document, is_open, bool(broken))
+            if label == "review" and evidence:
+                st.subheader("Test evidence")
+                st.markdown(re.sub(r"\A# Test evidence.*\n", "", evidence["text"] or ""))  # the heading above says it
+
+
+def name_box(name: str, about: list) -> None:
+    """The name of the selected spec or change in a blue box like the roadmap path, its state and the rest on its right."""
+    head, status = st.columns([2, 5], gap="small", vertical_alignment="center")
+    with head, st.container(key="change_head"):
+        st.subheader(name)
+    with status:
+        st.text(" | ".join(a for a in about if a))
 
 
 def show_specs(client: ApiClient, repo: str, roadmap: dict[str, Any]) -> None:
@@ -261,19 +276,21 @@ def show_specs(client: ApiClient, repo: str, roadmap: dict[str, Any]) -> None:
     if not specs:
         st.caption("No specs yet.")
         return
-    emoji = {name: SPEC_EMOJI["draft" if s["state"] == "draft" else "modifying" if s["modified_by"] else "published"]
-             for name, s in specs.items()}
-    st.caption(f"{SPEC_EMOJI['published']} published  {SPEC_EMOJI['modifying']} published, being modified  "
-               f"{SPEC_EMOJI['draft']} draft")
+    kinds = {name: "draft" if s["state"] == "draft" else "modifying" if s["modified_by"] else "published" for name, s in specs.items()}
+    order = {kind: n for n, kind in enumerate(SPEC_ORDER)}  # what needs attention first; the same state in natural name order
+    emoji = {name: SPEC_EMOJI[kinds[name]] for name in sorted(specs, key=lambda n: (order[kinds[n]], natural(n)))}
+    st.caption(f"{SPEC_EMOJI['draft']} draft  {SPEC_EMOJI['modifying']} published, being modified  "
+               f"{SPEC_EMOJI['published']} published")  # the order of the list below
     left, right = st.columns([1, 4])
     with left:
         name = pick("specs", repo, emoji)
     with right:
         spec = specs[name]
-        st.subheader(name)
         about = [spec["state"], spec["changes"] and f"changes: {', '.join(spec['changes'])}",
                  spec["modified_by"] and f"being modified by: {', '.join(spec['modified_by'])}"]
-        st.caption(" | ".join(a for a in about if a))
+        name_box(name, about)
+        # what the chat in the sidebar is told: the spec looked at, as the page shows it
+        st.session_state["chat_spec"] = {"name": name, "state": kinds[name], "changes": spec["changes"], "modified_by": spec["modified_by"]}
         show_documents(client, repo, "spec", name)
 
 
@@ -316,11 +333,9 @@ def show_changes(client: ApiClient, repo: str, roadmap: dict[str, Any]) -> Optio
         change = changes[name]
         row = item_row(change)
         about = [row["State"], f"tasks ({row['Tasks']})", change["milestone"] and f"milestone {change['milestone']}"]
-        head, status = st.columns([2, 2], gap="small", vertical_alignment="center")  # the name in a blue box like the roadmap path
-        with head, st.container(key="change_head"):
-            st.subheader(name)
-        with status:
-            st.text(" | ".join(a for a in about if a))
+        name_box(name, about)
+        if change["state"] != "planned":
+            st.session_state["evidence_change"] = name  # the sidebar offers the report for it
         if change["state"] == "planned":
             st.info("Planned in `milestones.yaml`; the change has not been created yet.")
         else:
@@ -415,6 +430,17 @@ def snapshot_form(repo: str) -> None:
             st.form_submit_button("\U0001F4F7", key="roadmap_snapshot", disabled=not repo, help="Snapshot", on_click=ask_snapshot)
 
 
+def ask_evidence(repo: str, change: str) -> None:
+    st.session_state["evidence_asked"] = (repo, change)
+
+
+def evidence_button(repo: str) -> None:
+    """Only the Changes view with a created change sets `evidence_change`."""
+    if change := st.session_state.get("evidence_change"):
+        st.button("Run test evidence", key="run_evidence", width="stretch", on_click=ask_evidence, args=(repo, change),
+                  help=f"Report which tests cover the scenarios of {change}, in its review tab. No test is run.")
+
+
 def ask_reload() -> None:
     st.session_state["repo_reload_asked"] = True
 
@@ -504,6 +530,11 @@ def content(client: ApiClient, repo: str, refresh: bool) -> Optional[str]:
             st.success(f"Snapshot saved to {client.snapshot_roadmap(repo, name)['snapshot']}")
     except ApiError as e:
         st.error(e.message, title="The roadmap was not saved")
+    if asked := st.session_state.pop("evidence_asked", None):
+        try:
+            st.success(f"Test evidence written to {client.run_evidence(*asked)['path']}. See the review tab.")
+        except ApiError as e:
+            st.error(e.message, title="No test evidence report")
 
     if current_view() == "decisions":  # read from its own file, so it needs no roadmap
         st.query_params.update({**store_params(repo), "repo": repo, "view": "decisions"})
@@ -564,12 +595,15 @@ def render() -> None:
         link_to_setup()
         return
     notice = st.empty()  # above the content; filled once the chat has been read
+    st.session_state["chat_spec"] = None  # the Specs view sets it again when it is the one drawn
+    st.session_state["evidence_change"] = None
     change = content(client, repo, refresh)
     if "repo" in st.query_params:
         st.session_state["console_place"] = st.query_params.to_dict()
     ticked = st.session_state.get("batch_ticked", {}) if current_view() == "changes" else {}
     with st.sidebar:
-        view = show_chat(client, repo, change, ticked)
+        view = show_chat(client, repo, change, ticked, None if change else st.session_state.get("chat_spec"))
+        evidence_button(repo)
         snapshot_form(repo)
     if view:
         show_waiting(notice, repo, view)

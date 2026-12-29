@@ -168,6 +168,40 @@ def queue_view(queue: Optional[_Queue]) -> Optional[dict[str, Any]]:
             "active": queue.active, "reason": queue.reason}
 
 
+
+SPEC_NAME_LIMIT, SPEC_CHANGES_LIMIT = 80, 10
+
+
+def _one_line(text: Any) -> str:
+    """A name as one short line: nothing the agent could read as a new paragraph or instruction block."""
+    line = " ".join(str(text).split())
+    return line[:SPEC_NAME_LIMIT] + ("..." if len(line) > SPEC_NAME_LIMIT else "")
+
+
+def _names(names: list[Any]) -> str:
+    shown = [f"`{_one_line(n)}`" for n in names[:SPEC_CHANGES_LIMIT]]
+    return ", ".join(shown) + (f" and {len(names) - SPEC_CHANGES_LIMIT} more" if len(names) > SPEC_CHANGES_LIMIT else "")
+
+
+def spec_note(spec: dict[str, Any]) -> str:
+    """The note for a message sent while a spec is selected in the Specs view (see the agent-console spec)."""
+    parts = [_one_line(spec.get("state") or "published")]
+    changes, modified = list(spec.get("changes") or []), list(spec.get("modified_by") or [])
+    if changes:
+        parts.append(f"changes: {_names(changes)}")
+    if modified:
+        parts.append(f"being modified by: {_names(modified)}")
+    ask = ("; if the request needs a change and more than one is listed, ask which one is meant"
+           if len({*changes, *modified}) > 1 else "")
+    return f"[Console: the selected spec is `{_one_line(spec.get('name', ''))}` ({'; '.join(parts)}); no change is selected{ask}]"
+
+
+EVIDENCE_NOTE = ("[Console: the test evidence audit is on for this repo. When you add scenarios or tests for them, end each new "
+                 "scenario's heading with an ID `[<capability>.<n>]`, name it in a `Covers:` line of the docstring of the test that "
+                 "checks it and cite that test in a `TEST` line under the scenario. Cite a test only if it checks the scenario's "
+                 "outcome. Then run `openspec-store evidence --repo . --change <change>` and tell the developer which gaps remain.]")
+
+
 class ChatService:
     def __init__(self, repository, settings: Settings, roadmaps: RoadmapTool,
                  runner_factory: Optional[Callable[[], ChatRunner]] = None,
@@ -407,7 +441,8 @@ class ChatService:
             raise ChatError(str(e)) from None
         return await self.send(repo, message, change)
 
-    async def send(self, repo: str, message: str, change: Optional[str] = None, _queued: bool = False) -> dict[str, Any]:
+    async def send(self, repo: str, message: str, change: Optional[str] = None, _queued: bool = False,
+                   spec: Optional[dict[str, Any]] = None) -> dict[str, Any]:
         message = message.strip()
         if not message:
             raise ChatError("Enter a message")
@@ -450,6 +485,10 @@ class ChatService:
             selected = f"the selected change is `{change}`" if change else "no change is selected"
             place = f"; you are in its worktree, branch `{worktrees.branch(slot)}`" if slot else ""
             note = f"[Console: {selected}; phase {current}{place}]"
+            if spec and not change:  # a spec is looked at, not worked on: no phase, and the agent asks which change when it matters
+                note = spec_note(spec)
+            if repo in self.app_settings.audited():
+                note = f"{note}\n\n{EVIDENCE_NOTE}"
             # a command must stay first to be read as one
             parts = [message, missed, note] if message.startswith("/") else [missed, message, note]
             request = TurnRequest(cwd=folder, prompt="\n\n".join(p for p in parts if p),
@@ -807,6 +846,14 @@ class ChatService:
                 except DecisionError as e:
                     found["decisions_error"] = str(e)
         return found
+
+    async def evidence(self, repo: str, change: str) -> dict[str, Any]:
+        """Have the store tool report which tests cover the change's scenarios; on the change's worktree when it has one."""
+        store = await self._store(repo)
+        tree = None
+        if self._split[repo] and worktrees.nameable(change) and worktrees.exists(self._tree(store, change)):
+            tree = str(self._tree(store, change))
+        return await asyncio.to_thread(self.roadmaps.evidence, repo, change, tree)
 
     async def accept_all(self, repo: str, on: bool, change: Optional[str] = None) -> dict[str, Any]:
         """Allow the permission requests of this conversation without asking. Questions, and calls that look

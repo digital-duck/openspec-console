@@ -53,8 +53,8 @@ class World:
         assert r.status_code == 200, r.text
         return r.json()
 
-    def send(self, message="hello", repo="demo", change=None):
-        return self.http.post("/chat/send", json={"repo": repo, "message": message, "change": change})
+    def send(self, message="hello", repo="demo", change=None, spec=None):
+        return self.http.post("/chat/send", json={"repo": repo, "message": message, "change": change, "spec": spec})
 
     def post(self, path, **body):
         return self.http.post(f"/chat/{path}", json={"repo": "demo", **body})

@@ -254,7 +254,9 @@ def test_a_spec_shows_its_text(client, base):
     spec.mkdir(parents=True)
     (spec / "spec.md").write_text("Every decision is recorded.")
     at = view(refresh(page(client)), "specs")
-    assert [p.label for p in links(at.main)] == ["\u2705 :primary[**audit**]", "\U0001F4DD greeting"]
+    assert [p.label for p in links(at.main)] == ["\U0001F4DD :primary[**greeting**]", "\u2705 audit"]  # a draft first
+    assert "ADDED Requirements" in all_text(at)
+    at = entry(at, "audit")
     assert "Every decision is recorded." in all_text(at)
     at = entry(at, "greeting")
     assert [t.label for t in at.tabs] == ["delta from add-x"] and "ADDED Requirements" in all_text(at)
@@ -351,10 +353,10 @@ def test_the_chat_is_about_the_picked_change_and_the_view_follows_the_turn(make)
     w.agent.turns = [[lambda cwd: tasks.write_text("- [x] one\n")]]
     at = view(refresh(chat_page(w)), "changes")
     assert "**add-x** · phase: design" in chat_text(at)
-    assert "tasks 0/1" in all_text(at)
+    assert "tasks (0/1)" in all_text(at)
     at.chat_input[0].set_value("do it").run()
     at = finish(w, at, change="add-x")
-    assert "tasks 1/1" in all_text(at) and "**add-x** · phase: archive" in chat_text(at)
+    assert "tasks (1/1)" in all_text(at) and "**add-x** · phase: archive" in chat_text(at)
     assert w.agent.calls[0].prompt.startswith("do it\n\n[Console: the selected change is `add-x`")
 
 
@@ -1030,3 +1032,55 @@ def test_another_change_that_waits_is_named_with_a_link(make, monkeypatch):
     assert [p.label for p in found] == ["**add-a** waits for your answer"]
     assert parse_qs(found[0].query_string)["item"] == ["add-a"]
 
+
+
+def spec_world(base):
+    spec = base / "demo" / "openspec" / "specs" / "audit"
+    spec.mkdir(parents=True)
+    (spec / "spec.md").write_text("Every decision is recorded.")
+    delta = base / "demo" / "openspec" / "changes" / "add-x" / "specs" / "audit"
+    delta.mkdir(parents=True)
+    (delta / "spec.md").write_text("## MODIFIED Requirements")
+
+
+def chat_header(at) -> str:
+    return " ".join(m.value for m in at.sidebar.markdown if "phase" in m.value or "Spec " in m.value)
+
+
+def test_specs_are_listed_by_state_and_the_first_is_selected(client, base):
+    spec_world(base)
+    at = view(refresh(page(client)), "specs")
+    marks = [p.label.split(" ")[0] for p in links(at.main)]
+    assert marks == ["\U0001F4DD", "\U0001F6A7"]  # the draft, then the one being modified
+    assert [s.value for s in at.main.subheader] == ["greeting"]
+
+
+def test_the_spec_name_is_in_a_box_with_its_state_beside_it(client, base):
+    spec_world(base)
+    at = entry(view(refresh(page(client)), "specs"), "audit")
+    assert [s.value for s in at.main.subheader] == ["audit"]
+    assert any("add-x" in t.value for t in at.main.text)  # the state and changes are text beside the box, not the subheader
+
+
+def test_the_chat_header_names_the_selected_spec(client, base):
+    spec_world(base)
+    at = view(refresh(page(client)), "specs")
+    assert "Spec greeting" in chat_header(at) and "phase" not in chat_header(at) and "No change selected" not in chat_header(at)
+    at = entry(at, "audit")
+    assert "Spec audit" in chat_header(at) and "No change selected" not in chat_header(at)
+
+
+def test_the_agent_is_told_the_selected_spec_and_leaving_the_view_clears_it(make):
+    w = make([h.say("ok")], [h.say("ok")])
+    spec_world(w.base)
+    at = entry(view(refresh(chat_page(w)), "specs"), "audit")
+    at.chat_input(key="chat_input_demo").set_value("what is this").run()
+    at = finish(w, at)
+    assert w.agent.calls[0].prompt.endswith(
+        "[Console: the selected spec is `audit` (modifying; changes: `add-x`; being modified by: `add-x`); no change is selected]")
+    at = view(at, "changes")
+    assert "Spec " not in chat_header(at)
+    at = entry(at, "add-x")
+    at.chat_input(key="chat_input_demo").set_value("and this").run()
+    finish(w, at, change="add-x")
+    assert "the selected change is `add-x`" in w.agent.calls[1].prompt and "selected spec" not in w.agent.calls[1].prompt
