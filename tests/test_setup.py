@@ -292,3 +292,90 @@ def test_an_older_store_command_is_said(world, tmp_path):
     world.chat.roadmaps.binary = script(tmp_path / "old", "#!/bin/sh\necho \"Error: No such command 'setup'.\" >&2; exit 2\n")
     world.client.setup_store(name="x")
     assert "too old" in world.wait()["message"]
+
+
+# --- moving a repo from one store to another
+
+def two_stores(world, visibility="PRIVATE"):
+    """`my-store` holding `app`, and `team` with an `origin`, so the command can ask what the target is."""
+    first = world.create("my-store")
+    team = world.create("team")
+    git(team, "remote", "add", "origin", "https://github.com/o/team")
+    world.visibility(visibility)
+    code = world.code()
+    assert world.register(code, first)["state"] == "done"
+    for store in (first, team):
+        git(store, "add", "-A")
+        git(store, "commit", "-qm", "registered", "--allow-empty")
+    return first, team
+
+
+def moved_to(world):
+    return {r["value"]: r["checkout_name"] for r in world.client.roadmap_repos(fresh=True)}
+
+
+def test_a_move_to_a_private_store_is_previewed_then_done(world):
+    first, team = two_stores(world)
+    shown = world.client.setup_move_preview(str(first), "app", str(team))
+    assert not shown["blocked"] and "not checked" in shown["text"] and "would copy" in shown["text"]
+    assert moved_to(world) == {"app": "my-store"}                       # a preview changes nothing
+    world.client.setup_move(str(first), "app", str(team))
+    job = world.wait()
+    assert job["state"] == "done", job
+    assert job["result"]["push"] == [str(team), str(first)] and "nothing was pushed" in job["message"]
+    assert moved_to(world) == {"app": "team"} and (team / "app" / "openspec").is_dir() and not (first / "app").exists()
+    assert git(team, "log", "-1", "--format=%s") == "app: move: from my-store"
+
+
+def test_a_public_target_blocks_and_force_lets_it_through(world):
+    first, team = two_stores(world, "PUBLIC")
+    shown = world.client.setup_move_preview(str(first), "app", str(team))          # the repo has no url: not shown to be public
+    assert shown["blocked"] and "blocked" in shown["text"]
+    refused(world.client.setup_move, str(first), "app", str(team), force=True)     # previewed without force
+    forced = world.client.setup_move_preview(str(first), "app", str(team), True)
+    assert not forced["blocked"] and forced["force"]
+    world.client.setup_move(str(first), "app", str(team), True)
+    assert world.wait()["state"] == "done" and moved_to(world) == {"app": "team"}
+    assert "--force" in git(team, "log", "-1", "--format=%b")
+
+
+def test_a_move_needs_its_own_preview(world):
+    first, team = two_stores(world)
+    assert "Preview" in refused(world.client.setup_move, str(first), "app", str(team))
+    world.client.setup_move_preview(str(first), "app", str(team))
+    assert "Preview" in refused(world.client.setup_move, str(first), "app", str(team), force=True)
+    world.client.setup_move(str(first), "app", str(team))                          # the previewed values
+    world.wait()
+    assert "Preview" in refused(world.client.setup_move, str(team), "app", str(first))      # a preview is used once
+
+
+def test_a_move_takes_the_users_own_stores_only(world):
+    first, team = two_stores(world)
+    assert "different" in refused(world.client.setup_move_preview, str(first), "app", str(first))
+    assert "stores in use" in refused(world.client.setup_move_preview, str(first), "app", str(world.home / "elsewhere"))
+    assert "not in the source" in refused(world.client.setup_move_preview, str(team), "app", str(first))
+    assert "repo of the source" in refused(world.client.setup_move_preview, str(first), "--help", str(team))
+    world.examples()
+    world.client.setup_examples()
+    world.wait()
+    world.client.setup_examples(["zinet"])
+    world.wait()
+    shared = str(world.home / "openspec" / "openspec-store")
+    assert "somebody else" in refused(world.client.setup_move_preview, str(first), "app", shared)
+    assert moved_to(world)["app"] == "my-store"
+
+
+def test_a_move_waits_for_the_agent(world):
+    first, team = two_stores(world)
+    world.client.setup_move_preview(str(first), "app", str(team))
+    world.chat.working_in = lambda repo, folder: True
+    assert "agent is working" in refused(world.client.setup_move, str(first), "app", str(team), status=409)
+    assert moved_to(world) == {"app": "my-store"}
+
+
+def test_an_older_store_command_without_move_is_said(world, tmp_path):
+    from roadmap_stub import script
+    first, team = two_stores(world)
+    real = world.chat.roadmaps.binary                    # old only in having no `move`
+    world.chat.roadmaps.binary = script(tmp_path / "old", f"#!/bin/sh\n[ \"$1\" = move ] && {{ echo \"Error: No such command 'move'.\" >&2; exit 2; }}\nexec {real} \"$@\"\n")
+    assert "too old" in refused(world.client.setup_move_preview, str(first), "app", str(team))

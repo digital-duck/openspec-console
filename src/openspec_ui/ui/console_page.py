@@ -32,7 +32,7 @@ DECISION_EMOJI = {"pending": "❓", "answered": "💬", "approved": "✅"}
 CHANGE_TABS = ("proposal", "design", "tasks")
 # the order of a change's tabs, following the workflow; those not in CHANGE_TABS appear only when there is such a document
 TAB_ORDER = ("explore", "proposal", "specs", "design", "tasks", "verify", "review", "security")
-
+LIST_DETAIL_SPLIT = [1, 4]
 
 def item_row(item: dict[str, Any], priority: Optional[str] = None) -> dict[str, Any]:
     tasks = item["tasks"]
@@ -264,7 +264,7 @@ def show_documents(client: ApiClient, repo: str, kind: str, name: str, is_open: 
 
 def name_box(name: str, about: list) -> None:
     """The name of the selected spec or change in a blue box like the roadmap path, its state and the rest on its right."""
-    head, status = st.columns([2, 5], gap="small", vertical_alignment="center")
+    head, status = st.columns([4, 5], gap="small", vertical_alignment="center")
     with head, st.container(key="change_head"):
         st.subheader(name)
     with status:
@@ -281,7 +281,7 @@ def show_specs(client: ApiClient, repo: str, roadmap: dict[str, Any]) -> None:
     emoji = {name: SPEC_EMOJI[kinds[name]] for name in sorted(specs, key=lambda n: (order[kinds[n]], natural(n)))}
     st.caption(f"{SPEC_EMOJI['draft']} draft  {SPEC_EMOJI['modifying']} published, being modified  "
                f"{SPEC_EMOJI['published']} published")  # the order of the list below
-    left, right = st.columns([1, 4])
+    left, right = st.columns(LIST_DETAIL_SPLIT)
     with left:
         name = pick("specs", repo, emoji)
     with right:
@@ -320,7 +320,7 @@ def show_changes(client: ApiClient, repo: str, roadmap: dict[str, Any]) -> Optio
         st.caption("No changes yet.")
         return None
     st.caption("  ".join(f"{CHANGE_EMOJI[state]} {text}" for state, text in STATE_TEXT.items()))
-    left, right = st.columns([1, 4])
+    left, right = st.columns(LIST_DETAIL_SPLIT)
     tickable = {n: TICK_VERB[c["state"]] for n, c in changes.items() if c["state"] in TICK_VERB}
     with left:
         name = pick("changes", repo, {n: CHANGE_EMOJI.get(c["state"], "") for n, c in changes.items()}, tickable,

@@ -51,7 +51,7 @@ pytest
 - **OpenSpec** (opens first): a board of every registered repo's changes in four columns, Planning, Ready to apply, In progress and Complete, with task progress and a mark where the agent is running or waits for you. Filter by repo on the page, and by store (with several, `openspec-store` first), search, sort, or list the archived ones in the sidebar; a card's name opens the change in the Console.
 - **Console:** pick a **Store** (when stores live in more than one checkout), then a **Repo**. Views: **Milestones**, **Specs**, **Changes**, **Decisions**. The sidebar chat runs Claude Code in your own checkout; **Explore**, **Design**, **Apply** and **Archive** buttons are short-hand openspec commands sent to agent.
 - **Chat Log:** every recorded conversation, filterable by store, repo, change and date, with search. Read-only.
-- **Settings:** three sections in the sidebar. **In force:** the runner, model, effort and turn limit, the store command and checkouts. **Agent:** change them, and see the coding agents found. **Store & Repo:** create or connect a store, back it up, and register repos.
+- **Settings:** three sections in the sidebar. **In force:** the runner, model, effort and turn limit, the store command and checkouts. **Agent:** change them, and see the coding agents found. **Store & Repo:** create or connect a store, back it up, register repos, and move a repo from one of your stores to another (with `openspec-store move`; a toggle passes `--force`).
 
 Console addresses can be bookmarked: `/console_page?store=openspec-store&repo=zinet&view=specs&item=...` (`store` is optional). Older ones without `console_page` still work.
 

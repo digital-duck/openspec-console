@@ -150,6 +150,13 @@ class RegisterIn(BaseModel):
     id: Optional[str] = None
 
 
+class MoveIn(BaseModel):
+    source: str
+    repo: str
+    target: str
+    force: bool = False
+
+
 class ExamplesIn(BaseModel):
     pick: Optional[list[str]] = None
 
@@ -345,6 +352,14 @@ def create_app(repo, settings: Settings, chat: Optional[ChatService] = None) -> 
     @app.post("/setup/register", status_code=202)
     def setup_register(body: RegisterIn):
         return setup.register(body.source, body.store, body.id)
+
+    @app.post("/setup/move/preview")
+    def setup_move_preview(body: MoveIn):
+        return setup.preview_move(body.source, body.repo, body.target, body.force)
+
+    @app.post("/setup/move", status_code=202)
+    def setup_move(body: MoveIn):
+        return setup.move(body.source, body.repo, body.target, body.force)
 
     @app.post("/setup/examples", status_code=202)
     def setup_examples(body: ExamplesIn):

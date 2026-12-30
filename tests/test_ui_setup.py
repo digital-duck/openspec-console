@@ -133,3 +133,75 @@ def test_with_a_repo_the_pages_do_not(world, page):
     assert world.register(world.code())["state"] == "done"
     at = open_page(world.client, page)
     assert not any("Settings" in label for label in links(at)) and "No repo is registered" not in text(at)
+
+
+# --- moving a repo
+
+def two_stores(world, visibility="PRIVATE"):
+    first, team = world.create("my-store"), world.create("team")
+    git(team, "remote", "add", "origin", "https://github.com/o/team")
+    world.visibility(visibility)
+    assert world.register(world.code(), first)["state"] == "done"
+    for store in (first, team):
+        git(store, "add", "-A")
+        git(store, "commit", "-qm", "registered", "--allow-empty")
+    return first, team
+
+
+def press(at, key):
+    at.button(key=key).click().run()
+    assert not at.exception, at.exception
+    return at
+
+
+def pick(at, source, repo, target):
+    at.selectbox(key="move_source").select(str(source)).run()
+    at.selectbox(key="move_repo").select(repo).run()
+    at.selectbox(key="move_target").select(str(target)).run()
+    return at
+
+
+def test_moving_is_offered_with_two_stores_only(world):
+    world.create()
+    assert "Move a repo" not in text(settings(world))
+    world.create("team")
+    at = settings(world)
+    assert "Move a repo" in text(at) and not at.toggle(key="move_force").value
+    assert at.selectbox(key="move_repo").options == []                     # nothing until a source store is picked
+
+
+def test_a_repo_is_previewed_then_moved(world):
+    first, team = two_stores(world)
+    at = pick(settings(world), first, "app", team)
+    assert at.selectbox(key="move_target").options == ["team"] and at.selectbox(key="move_repo").options == ["app"]
+    assert "Move" not in [b.label for b in at.button]
+    press(at, "move_preview_go")
+    assert "not checked" in text(at) and "Move" in [b.label for b in at.button]
+    press(at, "move_go")
+    world.wait()
+    at = settings(world)
+    assert "app is now in team" in text(at) and "nothing was pushed" in text(at) and str(team) in text(at)
+    assert (team / "app" / "openspec").is_dir() and not at.toggle(key="move_force").value
+
+
+def test_a_blocked_move_needs_the_force_toggle(world):
+    first, team = two_stores(world, "PUBLIC")
+    at = pick(settings(world), first, "app", team)
+    press(at, "move_preview_go")
+    assert "would not go ahead" in text(at) and "Move" not in [b.label for b in at.button]
+    at.toggle(key="move_force").set_value(True).run()
+    assert "Preview again" in text(at) and "Move" not in [b.label for b in at.button]      # the preview was for another choice
+    press(at, "move_preview_go")
+    assert "would not go ahead" not in text(at) and "Move" in [b.label for b in at.button]
+    press(at, "move_go")
+    assert world.wait()["state"] == "done" and (team / "app").is_dir()
+    assert not settings(world).toggle(key="move_force").value                    # forced once, not kept on
+
+
+def test_changing_a_choice_after_the_preview_asks_for_another(world):
+    first, team = two_stores(world)
+    third = world.create("third")
+    at = pick(settings(world), first, "app", team)
+    press(at, "move_preview_go")
+    at.selectbox(key="move_target").select(str(third)).run()
+    assert "Preview again" in text(at) and "Move" not in [b.label for b in at.button]

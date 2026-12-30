@@ -1,4 +1,4 @@
-"""Setting up from the Settings page: the stores (checkouts) that hold the specs, their backup, and registering code repos.
+"""Setting up from the Settings page: the stores (checkouts) that hold the specs, their backup, and registering and moving code repos.
 
 The store command does the work and owns the rules about checkouts and registering; this runs it. A step that changes something is
 a job: one at a time, in a thread, kept in memory only. Values reach commands as single arguments after `--` or as `--name=value`,
@@ -83,6 +83,7 @@ class SetupService:
         self._process: Optional[subprocess.Popen] = None
         self._thread: Optional[threading.Thread] = None
         self._previewed: Optional[tuple[str, str, Optional[str]]] = None
+        self._previewed_move: Optional[tuple[str, str, str, bool]] = None
         self._closed = False
 
     # --- running commands
@@ -324,6 +325,52 @@ class SetupService:
 
         self._previewed = None
         return self._start("register", "Registering a repo", work)
+
+    # --- moving a repo from one store to another
+
+    def _move_args(self, source: str, repo: str, target: str, force: bool) -> tuple[tuple[str, str, str, bool], list[str], Optional[Path]]:
+        """(the values, the command's arguments, the repo's code folder). The stores must be the user's own and differ, and the repo must
+        be registered in the source."""
+        source, target = self._mine(source), self._mine(target)
+        if Path(source).resolve() == Path(target).resolve():
+            raise SetupError("Pick two different stores.")
+        repo = repo.strip()
+        if not _ID.fullmatch(repo):
+            raise SetupError("Pick a repo of the source store.")
+        listed = next((s for s in self.roadmaps.stores(fresh=True) if s["id"] == repo and Path(s["checkout"]).resolve() == Path(source).resolve()), None)
+        if listed is None:
+            raise SetupError("That repo is not in the source store.")
+        args = [f"--from={source}", f"--to={target}", *(["--force"] if force else []), "--", repo]
+        return (source, repo, target, bool(force)), args, Path(listed["path"]) if listed["path"] else None
+
+    def preview_move(self, source: str, repo: str, target: str, force: bool = False) -> dict[str, Any]:
+        """What `move --dry-run` says. `blocked` when it would not go ahead; the report is then the explanation."""
+        self._previewed_move = None
+        values, args, _ = self._move_args(source, repo, target, force)
+        code, out, err = self._run([self.roadmaps.binary, "move", "--dry-run", *args], QUICK_SECONDS)
+        if code and not out.strip():
+            raise SetupError(self._why(code, out, err))
+        self._previewed_move = values
+        return {"source": values[0], "repo": values[1], "target": values[2], "force": values[3], "text": out.strip()[-OUTPUT_KEPT:],
+                "blocked": bool(code)}
+
+    def move(self, source: str, repo: str, target: str, force: bool = False) -> dict[str, Any]:
+        values, args, folder = self._move_args(source, repo, target, force)
+        if values != self._previewed_move:
+            raise SetupError("Preview these values first.")
+        self._check_idle(values[1], folder)
+
+        def work() -> dict[str, Any]:
+            code, out, err = self._run([self.roadmaps.binary, "move", *args], self.job_seconds, job=True)
+            there = next((s for s in self.roadmaps.stores(fresh=True) if s["id"] == values[1]), None)
+            if code or not (there and Path(there["checkout"]).resolve() == Path(values[2]).resolve()):
+                raise SetupError(self._why(code, out, err) if code else f"{self.roadmaps.name} did not move the repo:\n{out.strip()}")
+            return {"message": f"{values[1]} is now in {Path(values[2]).name}. Both stores were committed; nothing was pushed.",
+                    "output": "\n".join(t.strip() for t in (out, err) if t.strip())[-OUTPUT_KEPT:],
+                    "result": {"repo": values[1], "push": [values[2], values[0]]}}
+
+        self._previewed_move = None
+        return self._start("move", f"Moving {values[1]} to {Path(values[2]).name}", work)
 
     # --- the extras: two fixed addresses, never one a client sends
 

@@ -85,6 +85,12 @@ class ApiClient:
     def setup_register(self, source: str, store: str, repo_id: Optional[str] = None) -> dict:
         return self._call("POST", "/setup/register", json={"source": source, "store": store, "id": repo_id}, timeout=60.0)
 
+    def setup_move_preview(self, source: str, repo: str, target: str, force: bool = False) -> dict:
+        return self._call("POST", "/setup/move/preview", json={"source": source, "repo": repo, "target": target, "force": force}, timeout=60.0)
+
+    def setup_move(self, source: str, repo: str, target: str, force: bool = False) -> dict:
+        return self._call("POST", "/setup/move", json={"source": source, "repo": repo, "target": target, "force": force}, timeout=60.0)
+
     def setup_examples(self, pick: Optional[list[str]] = None) -> dict:
         return self._call("POST", "/setup/examples", json={"pick": pick})
 

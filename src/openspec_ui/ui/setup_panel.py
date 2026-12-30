@@ -1,8 +1,9 @@
-"""The setup part of the Settings page: stores, their backup, and registering repos.
+"""The setup part of the Settings page: stores, their backup, and registering and moving repos.
 
 A fragment, so that its forms and its polling do not rerun the page. Presentation only: every rule and refusal is the engine's.
 """
 
+from pathlib import Path
 from typing import Any, Callable, Optional
 
 import streamlit as st
@@ -46,6 +47,10 @@ def _job(job: Optional[dict[str, Any]]) -> None:
     if commit:
         st.caption("Nothing was committed. Commit the store first, then the repo:")
         st.code("\n".join(commit), language=None)
+    push = (job["result"] or {}).get("push") if job["kind"] == "move" else None
+    if push:
+        st.caption("Both stores were committed. Push the target first, then the source:")
+        st.code("\n".join(push), language=None)
     if job["output"]:
         with st.expander("Output"):
             st.code(job["output"], language=None)
@@ -98,11 +103,15 @@ def _register(client: ApiClient, data: dict[str, Any], busy: bool) -> None:
         return
     st.markdown("**Register a repo**")
     with st.form("setup_register"):
-        source = st.text_input("Repo: a folder or a git URL", key="setup_repo", placeholder="~/projects/app or https://github.com/you/app",
-                               help="A folder: the agent works in it, one turn at a time. A URL: it is cloned, and each change gets its own folder and branch.")
-        store = st.selectbox("Store", list(mine), index=0 if len(mine) == 1 else None, format_func=mine.get, key="setup_store",
-                             placeholder="Pick the store for its specs")
-        repo_id = st.text_input("Id", key="setup_id", placeholder="the repo's name", help="Leave it empty to use the repo's name in lower case.")
+        c1,c2,c3 = st.columns([4, 2, 2], gap="small")
+        with c1:
+            source = st.text_input("Repo: a folder or a git URL", key="setup_repo", placeholder="~/projects/app or https://github.com/you/app",
+                                   help="A folder: the agent works in it, one turn at a time. A URL: it is cloned, and each change gets its own folder and branch.")
+        with c2:
+            store = st.selectbox("Store", list(mine), index=0 if len(mine) == 1 else None, format_func=mine.get, key="setup_store",
+                                 placeholder="Pick the store for its specs")
+        with c3:
+            repo_id = st.text_input("Id", key="setup_id", placeholder="the repo's name", help="Leave it empty to use the repo's name in lower case.")
         if st.form_submit_button("Preview", disabled=busy):
             st.session_state.pop("setup_preview", None)
             if not store:
@@ -119,6 +128,52 @@ def _register(client: ApiClient, data: dict[str, Any], busy: bool) -> None:
         st.caption("Local specs and changes move into the store, and the repo's `openspec/config.yaml` is replaced by a pointer to it. Nothing is committed.")
     if st.button("Register", type="primary", key="setup_register_go", disabled=busy):
         _start(client.setup_register, shown["source"], shown["store"], shown["id"])
+
+
+def _move(client: ApiClient, data: dict[str, Any], busy: bool) -> None:
+    mine = {s["path"]: s["name"] for s in data["stores"] if not s["example"]}
+    if len(mine) < 2:
+        return
+    try:
+        repos = client.roadmap_repos(fresh=True)
+    except ApiError:
+        return
+    if st.session_state.pop("move_done", False):  # a forced move is for that one move: set before the widgets exist
+        st.session_state["move_force"] = False
+        st.session_state.pop("move_preview", None)
+    st.markdown("**Move a repo**")
+    with st.container(border=True):
+        c1,c2,c3,c4 = st.columns([3, 3, 3, 3], gap="small")
+        with c1:
+            source = st.selectbox("From store", list(mine), index=None, format_func=mine.get, key="move_source", placeholder="Pick the store the repo is in")
+        with c2:
+            here = [r["value"] for r in repos if source and Path(r["checkout"]).resolve() == Path(source).resolve()]
+            repo = st.selectbox("Repo", here, index=None, key="move_repo", placeholder="Pick a repo" if here else "No repos in that store")
+        with c3:
+            targets = [p for p in mine if p != source]
+            target = st.selectbox("To store", targets, index=None, format_func=mine.get, key="move_target", placeholder="Pick another store")
+        with c4:
+            force = st.toggle("Go on although the checks fail (--force)", key="move_force",
+                              help="Into a public store the repo must be public and the store's files must pass an audit (credentials, home paths, personal "
+                               "emails, private repos). This lets findings through and says so in both commit messages. It changes nothing for a private store.")
+        if st.button("Preview", key="move_preview_go", disabled=busy or not (source and repo and target)):
+            st.session_state.pop("move_preview", None)
+            if found := _try(client.setup_move_preview, source, repo, target, force):
+                st.session_state["move_preview"] = found
+    shown = st.session_state.get("move_preview")
+    if not shown:
+        return
+    if (shown["source"], shown["repo"], shown["target"], shown["force"]) != (source, repo, target, force):
+        st.caption("The choices changed since the preview. Preview again.")
+        return
+    st.code(shown["text"], language=None)
+    if shown["blocked"]:
+        st.warning("This move would not go ahead. Fix what is listed above, or turn on the force toggle and preview again.")
+        return
+    st.caption("The store's folder is copied to the target and archived in the source, and each store gets one commit. Nothing is pushed.")
+    if st.button("Move", type="primary", key="move_go", disabled=busy):
+        st.session_state["move_done"] = True
+        _start(client.setup_move, shown["source"], shown["repo"], shown["target"], shown["force"])
 
 
 def _extras(client: ApiClient, data: dict[str, Any], busy: bool) -> None:
@@ -153,6 +208,7 @@ def panel(client: ApiClient, backups: list[dict[str, Any]], was_running: Optiona
     _backups(client, backups, job, busy)
     _store_forms(client, data, busy)
     _register(client, data, busy)
+    _move(client, data, busy)
     _extras(client, data, busy)
 
 
