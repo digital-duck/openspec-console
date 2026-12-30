@@ -166,6 +166,11 @@ def _move(client: ApiClient, data: dict[str, Any], busy: bool) -> None:
     if (shown["source"], shown["repo"], shown["target"], shown["force"]) != (source, repo, target, force):
         st.caption("The choices changed since the preview. Preview again.")
         return
+    if command := shown.get("command"):                     # an engine started before this page sends none
+        st.caption("Command that Move runs; add `--dry-run` after `move` to preview it in a terminal.")
+        st.code(command, language="bash", wrap_lines=True)
+    else:
+        st.caption("Restart `openspec-console serve` to see the command here: the engine is older than this page.")
     st.code(shown["text"], language=None)
     if shown["blocked"]:
         st.warning("This move would not go ahead. Fix what is listed above, or turn on the force toggle and preview again.")

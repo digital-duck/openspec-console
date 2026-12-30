@@ -1,4 +1,5 @@
 """Setting up stores and repos through the engine, with the real `openspec-store` in a temporary home folder."""
+import shlex
 import threading
 import time
 
@@ -318,6 +319,8 @@ def test_a_move_to_a_private_store_is_previewed_then_done(world):
     first, team = two_stores(world)
     shown = world.client.setup_move_preview(str(first), "app", str(team))
     assert not shown["blocked"] and "not checked" in shown["text"] and "would copy" in shown["text"]
+    command = shlex.split(shown["command"])                             # the real move, not the dry run
+    assert command[1:] == ["move", f"--from={first}", f"--to={team}", "--", "app"]
     assert moved_to(world) == {"app": "my-store"}                       # a preview changes nothing
     world.client.setup_move(str(first), "app", str(team))
     job = world.wait()
@@ -333,7 +336,7 @@ def test_a_public_target_blocks_and_force_lets_it_through(world):
     assert shown["blocked"] and "blocked" in shown["text"]
     refused(world.client.setup_move, str(first), "app", str(team), force=True)     # previewed without force
     forced = world.client.setup_move_preview(str(first), "app", str(team), True)
-    assert not forced["blocked"] and forced["force"]
+    assert not forced["blocked"] and forced["force"] and "--force" in shlex.split(forced["command"])
     world.client.setup_move(str(first), "app", str(team), True)
     assert world.wait()["state"] == "done" and moved_to(world) == {"app": "team"}
     assert "--force" in git(team, "log", "-1", "--format=%b")

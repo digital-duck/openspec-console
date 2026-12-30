@@ -11,6 +11,7 @@ import json
 import logging
 import os
 import re
+import shlex
 import signal
 import subprocess
 import threading
@@ -352,6 +353,7 @@ class SetupService:
             raise SetupError(self._why(code, out, err))
         self._previewed_move = values
         return {"source": values[0], "repo": values[1], "target": values[2], "force": values[3], "text": out.strip()[-OUTPUT_KEPT:],
+                "command": shlex.join([self.roadmaps.binary, "move", *args]),    # what Move runs, to paste into a terminal
                 "blocked": bool(code)}
 
     def move(self, source: str, repo: str, target: str, force: bool = False) -> dict[str, Any]:
